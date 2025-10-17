@@ -81,7 +81,7 @@ export default function VideoPlayer({ video, videos, isOpen, onClose, onPrevious
       videoRef.current.currentTime = 0
       setCurrentTime(0)
       setIsPlaying(false)
-      setIsLoading(false) // Start optimistic - no loading screen
+      setIsLoading(true) // Show loading for autoplay
       setLoadingProgress(0)
       setBufferProgress(0)
       setCanPlayThrough(false)
@@ -92,8 +92,26 @@ export default function VideoPlayer({ video, videos, isOpen, onClose, onPrevious
       }
       
       // YouTube optimization: Start preloading metadata immediately
-      console.log('🚀 Video modal opened - preloading metadata for instant playback')
+      console.log('🚀 Video modal opened - preloading metadata for autoplay')
       videoRef.current.load() // Start loading metadata immediately
+      
+      // Auto-play once metadata is loaded
+      const handleAutoPlay = async () => {
+        if (videoRef.current && videoRef.current.readyState >= 2) {
+          try {
+            console.log('🎬 Auto-playing video on modal open')
+            await videoRef.current.play()
+            setIsPlaying(true)
+            setIsLoading(false)
+          } catch (error) {
+            console.log('Auto-play blocked by browser, user needs to click play:', error)
+            setIsLoading(false)
+          }
+        }
+      }
+      
+      // Try autoplay after a short delay to let metadata load
+      const autoplayTimer = setTimeout(handleAutoPlay, 500)
       
       // Emergency timeout: Force ready state after 3 seconds max
       const emergencyTimeout = setTimeout(() => {
@@ -104,6 +122,7 @@ export default function VideoPlayer({ video, videos, isOpen, onClose, onPrevious
       }, 3000) // 3 second absolute maximum
       
       return () => {
+        clearTimeout(autoplayTimer)
         clearTimeout(emergencyTimeout)
       }
     }
@@ -266,19 +285,30 @@ export default function VideoPlayer({ video, videos, isOpen, onClose, onPrevious
     }
   }
 
-  const handleLoadedMetadata = () => {
+  const handleLoadedMetadata = async () => {
     if (videoRef.current) {
       setDuration(videoRef.current.duration)
       setLoadingProgress(100) // Metadata loaded - READY NOW!
-      setIsLoading(false) // YouTube style: Stop loading as soon as metadata is ready
       setCanPlayThrough(true)
       
-      console.log('🎬 Video metadata loaded - READY TO PLAY!', {
+      console.log('🎬 Video metadata loaded - attempting autoplay!', {
         duration: videoRef.current.duration,
         readyState: videoRef.current.readyState,
         videoWidth: videoRef.current.videoWidth,
         videoHeight: videoRef.current.videoHeight
       })
+      
+      // Auto-play when metadata is loaded
+      try {
+        await videoRef.current.play()
+        setIsPlaying(true)
+        setIsLoading(false)
+        console.log('✅ Autoplay successful!')
+      } catch (error) {
+        console.log('❌ Autoplay blocked by browser:', error)
+        setIsLoading(false)
+        // Don't set error state, just let user manually play
+      }
       
       // Clear the timeout since we got metadata
       if (loadingTimeout) {
@@ -295,13 +325,25 @@ export default function VideoPlayer({ video, videos, isOpen, onClose, onPrevious
     console.log('🎯 First frame loaded - STARTING PLAYBACK NOW!')
   }
 
-  const handleCanPlay = () => {
+  const handleCanPlay = async () => {
     setLoadingProgress(100) // Can start playing NOW
     setCanPlayThrough(true)
-    setIsLoading(false) // Stop loading indicator - YouTube style instant ready
-    console.log('Video ready to play - stopping loading indicator')
-    // Don't set isLoading to false here - let user decide when to play
-    // Video can play but might still be buffering
+    console.log('Video ready to play - attempting autoplay')
+    
+    // Attempt autoplay if not already playing
+    if (videoRef.current && !isPlaying) {
+      try {
+        await videoRef.current.play()
+        setIsPlaying(true)
+        setIsLoading(false)
+        console.log('✅ Autoplay on canPlay successful!')
+      } catch (error) {
+        console.log('❌ Autoplay blocked on canPlay:', error)
+        setIsLoading(false)
+      }
+    } else {
+      setIsLoading(false)
+    }
   }
 
   const handleCanPlayThrough = () => {
@@ -443,7 +485,8 @@ export default function VideoPlayer({ video, videos, isOpen, onClose, onPrevious
           ref={videoRef}
           src={getStreamingUrl(video)}
           className="max-w-full max-h-full"
-          preload="none"
+          preload="metadata"
+          autoPlay
           crossOrigin="anonymous"
           playsInline
           onTimeUpdate={handleTimeUpdate}
