@@ -1,14 +1,11 @@
 'use client'
 import { useState } from 'react'
 import { 
-  HiFolderAdd, HiCollection, HiTag, 
-  HiOutlineFolder, HiOutlineCollection, HiOutlineTag,
-  HiChevronDown, HiChevronRight, HiPlus, HiPencil, HiTrash, HiCheck, HiX
+  HiTag, HiOutlineTag, HiChevronDown, HiChevronRight
 } from 'react-icons/hi'
 import { 
-  MdPhotoLibrary, MdFolder, MdLabel, MdAdd, 
-  MdExpandMore, MdExpandLess, MdCollections,
-  MdPhoto, MdMovie, MdVideoLibrary, MdEdit, MdDelete, MdSettings
+  MdPhotoLibrary, MdFolder, MdLabel, 
+  MdCollections, MdPhoto, MdMovie, MdSettings
 } from 'react-icons/md'
 
 export default function AlbumSidebar({ albums, active, onSelect, onCreate, mediaType, tags, activeTag, onSelectTag, onManageTags }:{ 
@@ -17,7 +14,6 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
   onManageTags?: () => void;
 }){
   const [title, setTitle] = useState('')
-  const [albumsExpanded, setAlbumsExpanded] = useState(true)
   const [tagsExpanded, setTagsExpanded] = useState(true)
   
   // Filter albums based on media type
@@ -64,78 +60,28 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
           </button>
         </div>
 
-        {/* Albums Section */}
+        {/* Albums Count Display */}
         <div className="space-y-3">
           <button
-            onClick={() => setAlbumsExpanded(!albumsExpanded)}
-            className="w-full flex items-center gap-2 text-left text-gray-900 font-medium hover:text-blue-600 transition-colors"
+            onClick={()=>onSelect(null)}
+            className={`w-full flex items-center gap-2 text-left text-gray-900 font-medium hover:text-amber-600 transition-colors px-3 py-2 rounded-lg ${
+              !active ? 'bg-amber-50 text-amber-700' : 'hover:bg-gray-50'
+            }`}
           >
-            {albumsExpanded ? (
-              <HiChevronDown className="w-4 h-4 text-gray-500" />
-            ) : (
-              <HiChevronRight className="w-4 h-4 text-gray-500" />
-            )}
             <MdFolder className="w-5 h-5 text-amber-500" />
             <span>Albums</span>
             <span className="ml-auto text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded-full">
               {filteredAlbums.length}
             </span>
           </button>
-
-          {albumsExpanded && (
-            <div className="space-y-2 ml-6">
-              {/* Album List */}
-              <div className="space-y-1 max-h-64 overflow-y-auto">
-                {filteredAlbums.map(a => (
-                  <button 
-                    key={a.id} 
-                    onClick={()=>onSelect(a)} 
-                    className={`w-full text-left px-3 py-2.5 rounded-lg transition-all duration-200 ${
-                      active?.id===a.id 
-                        ? 'bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 border border-blue-200 shadow-sm' 
-                        : 'text-gray-700 hover:bg-gray-50 hover:shadow-sm'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <HiOutlineFolder className={`w-4 h-4 flex-shrink-0 ${
-                        active?.id === a.id ? 'text-blue-600' : 'text-gray-400'
-                      }`} />
-                      <span className="flex-1 truncate font-medium text-sm">{a.title}</span>
-                      
-                      {/* Total count badge */}
-                      {(a.photoCount > 0 || a.videoCount > 0) && (
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                          active?.id === a.id 
-                            ? 'bg-blue-200 text-blue-800' 
-                            : 'bg-gray-100 text-gray-600'
-                        }`}>
-                          {a.photoCount + a.videoCount}
-                        </span>
-                      )}
-                    </div>
-                    
-                    {/* Detailed counts when active */}
-                    {active?.id === a.id && (a.photoCount > 0 || a.videoCount > 0) && (
-                      <div className="flex items-center gap-2 mt-1.5 ml-6">
-                        {a.photoCount > 0 && (
-                          <span className="flex items-center gap-1 bg-green-100 text-green-700 px-2 py-0.5 rounded-full text-xs font-medium">
-                            <MdPhoto className="w-3 h-3" />
-                            {a.photoCount}
-                          </span>
-                        )}
-                        {a.videoCount > 0 && (
-                          <span className="flex items-center gap-1 bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full text-xs font-medium">
-                            <MdMovie className="w-3 h-3" />
-                            {a.videoCount}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          
+          <div className="ml-7 text-sm text-gray-600">
+            {filteredAlbums.length === 0 ? (
+              <p>No albums created yet</p>
+            ) : (
+              <p>{filteredAlbums.length} album{filteredAlbums.length !== 1 ? 's' : ''} available</p>
+            )}
+          </div>
         </div>
 
 

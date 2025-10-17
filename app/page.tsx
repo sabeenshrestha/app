@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { HiPhotograph, HiVideoCamera, HiViewGrid, HiRefresh, HiCheck, HiCog } from 'react-icons/hi'
+import { HiPhotograph, HiVideoCamera, HiViewGrid, HiRefresh, HiCheck, HiCog, HiCollection, HiPlus } from 'react-icons/hi'
 import { BiLoaderAlt } from 'react-icons/bi'
 import { MdPhoto, MdMovie, MdGridView } from 'react-icons/md'
 import AlbumSidebar from '@/components/AlbumSidebar'
@@ -287,10 +287,18 @@ export default function Page(){
   }
 
   const onCreateAlbum = async (title: string) => {
+    if (!title.trim()) return
     const a = await fetch(`/api/albums?title=${encodeURIComponent(title)}`, { method: 'POST' }).then(r=>r.json())
     // Refresh albums with stats
     const updatedAlbums = await fetch('/api/albums/stats').then(r=>r.json())
     setAlbums(updatedAlbums)
+  }
+
+  const handleCreateAlbum = () => {
+    const title = prompt('Enter album name:')
+    if (title && title.trim()) {
+      onCreateAlbum(title.trim())
+    }
   }
 
   // Video player functions
@@ -544,6 +552,197 @@ export default function Page(){
                   selectedCount={selected.size} 
                   totalCount={media.length} 
                 />
+              </div>
+
+              {/* Albums Section */}
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                {/* Header */}
+                <div className="px-6 py-4 bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-100">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-blue-100 rounded-lg">
+                        <HiCollection className="w-6 h-6 text-blue-600" />
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-semibold text-gray-900">Albums</h3>
+                        <p className="text-sm text-gray-600">
+                          Organize your media into collections
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={handleCreateAlbum}
+                      className="group px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-all duration-200 flex items-center gap-2 text-sm font-medium shadow-sm hover:shadow-md transform hover:scale-105"
+                    >
+                      <HiPlus className="w-4 h-4 transition-transform group-hover:rotate-90" />
+                      Create Album
+                    </button>
+                  </div>
+                </div>
+                
+                {/* Content */}
+                <div className="p-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                    {/* All Media Card */}
+                    <div
+                      onClick={() => handleSelectAlbum(null)}
+                      className={`group cursor-pointer rounded-xl border-2 transition-all duration-300 transform hover:scale-105 ${
+                        !activeAlbum 
+                          ? 'border-blue-500 bg-gradient-to-br from-blue-50 to-blue-100 shadow-lg ring-2 ring-blue-200' 
+                          : 'border-gray-200 bg-white hover:border-blue-300 hover:shadow-lg'
+                      }`}
+                    >
+                      <div className="p-5">
+                        {/* Icon and Title */}
+                        <div className="flex items-center gap-3 mb-4">
+                          <div className={`p-3 rounded-xl transition-all duration-300 ${
+                            !activeAlbum 
+                              ? 'bg-blue-600 shadow-lg' 
+                              : 'bg-gray-100 group-hover:bg-blue-100'
+                          }`}>
+                            <HiViewGrid className={`w-6 h-6 transition-colors ${
+                              !activeAlbum ? 'text-white' : 'text-gray-600 group-hover:text-blue-600'
+                            }`} />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h4 className={`font-semibold text-base transition-colors ${
+                              !activeAlbum ? 'text-blue-900' : 'text-gray-900 group-hover:text-blue-700'
+                            }`}>
+                              All Media
+                            </h4>
+                          </div>
+                        </div>
+                        
+                        {/* Stats */}
+                        <div className="space-y-2">
+                          <div className={`text-2xl font-bold transition-colors ${
+                            !activeAlbum ? 'text-blue-800' : 'text-gray-800'
+                          }`}>
+                            {totalCounts.photos + totalCounts.videos}
+                          </div>
+                          <div className="flex items-center gap-4 text-sm">
+                            <div className="flex items-center gap-1">
+                              <HiPhotograph className="w-4 h-4 text-green-500" />
+                              <span className="text-gray-600 font-medium">{totalCounts.photos}</span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <HiVideoCamera className="w-4 h-4 text-purple-500" />
+                              <span className="text-gray-600 font-medium">{totalCounts.videos}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Album Cards */}
+                    {albums
+                      .filter(album => {
+                        const filteredCount = mediaType === 'photos' ? album.photoCount : 
+                                            mediaType === 'videos' ? album.videoCount : 
+                                            album.photoCount + album.videoCount;
+                        
+                        if (mediaType === 'photos' && album.photoCount === 0) return false;
+                        if (mediaType === 'videos' && album.videoCount === 0) return false;
+                        return true;
+                      })
+                      .map((album, index) => {
+                        const filteredCount = mediaType === 'photos' ? album.photoCount : 
+                                            mediaType === 'videos' ? album.videoCount : 
+                                            album.photoCount + album.videoCount;
+                        
+                        const isActive = activeAlbum?.id === album.id;
+                        
+                        return (
+                          <div
+                            key={album.id}
+                            onClick={() => handleSelectAlbum(album)}
+                            className={`group cursor-pointer rounded-xl border-2 transition-all duration-300 transform hover:scale-105 ${
+                              isActive 
+                                ? 'border-amber-500 bg-gradient-to-br from-amber-50 to-orange-100 shadow-lg ring-2 ring-amber-200' 
+                                : 'border-gray-200 bg-white hover:border-amber-300 hover:shadow-lg'
+                            }`}
+                            style={{ 
+                              animationDelay: `${index * 50}ms`,
+                              animation: 'fadeInUp 0.5s ease-out forwards'
+                            }}
+                          >
+                            <div className="p-5">
+                              {/* Icon and Title */}
+                              <div className="flex items-center gap-3 mb-4">
+                                <div className={`p-3 rounded-xl transition-all duration-300 ${
+                                  isActive 
+                                    ? 'bg-amber-600 shadow-lg' 
+                                    : 'bg-gray-100 group-hover:bg-amber-100'
+                                }`}>
+                                  <HiCollection className={`w-6 h-6 transition-colors ${
+                                    isActive ? 'text-white' : 'text-gray-600 group-hover:text-amber-600'
+                                  }`} />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <h4 className={`font-semibold text-base transition-colors truncate ${
+                                    isActive ? 'text-amber-900' : 'text-gray-900 group-hover:text-amber-700'
+                                  }`} title={album.title}>
+                                    {album.title}
+                                  </h4>
+                                </div>
+                              </div>
+                              
+                              {/* Stats */}
+                              <div className="space-y-2">
+                                <div className={`text-2xl font-bold transition-colors ${
+                                  isActive ? 'text-amber-800' : 'text-gray-800'
+                                }`}>
+                                  {filteredCount}
+                                </div>
+                                <div className="flex items-center gap-4 text-sm">
+                                  {album.photoCount > 0 && (
+                                    <div className="flex items-center gap-1">
+                                      <HiPhotograph className="w-4 h-4 text-green-500" />
+                                      <span className="text-gray-600 font-medium">{album.photoCount}</span>
+                                    </div>
+                                  )}
+                                  {album.videoCount > 0 && (
+                                    <div className="flex items-center gap-1">
+                                      <HiVideoCamera className="w-4 h-4 text-purple-500" />
+                                      <span className="text-gray-600 font-medium">{album.videoCount}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              
+                              {/* Active indicator */}
+                              {isActive && (
+                                <div className="mt-4 flex items-center gap-2 text-amber-700">
+                                  <HiCheck className="w-4 h-4" />
+                                  <span className="text-sm font-medium">Currently viewing</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+
+                  {/* Empty State */}
+                  {albums.length === 0 && (
+                    <div className="text-center py-12">
+                      <div className="mx-auto w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-6">
+                        <HiCollection className="w-12 h-12 text-gray-400" />
+                      </div>
+                      <h4 className="text-lg font-semibold text-gray-900 mb-2">No albums yet</h4>
+                      <p className="text-gray-600 mb-6 max-w-sm mx-auto">
+                        Create your first album to organize your photos and videos into meaningful collections.
+                      </p>
+                      <button
+                        onClick={handleCreateAlbum}
+                        className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium shadow-sm hover:shadow-md"
+                      >
+                        <HiPlus className="w-5 h-5" />
+                        Create Your First Album
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
               
               {/* Uploader - Hidden for now */}
