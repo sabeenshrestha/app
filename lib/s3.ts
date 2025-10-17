@@ -1,0 +1,26 @@
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
+
+const S3_REGION = process.env.S3_REGION || 'ap-southeast-2'
+const S3_BUCKET = process.env.S3_BUCKET as string
+const S3_ENDPOINT = process.env.S3_ENDPOINT
+const S3_PUBLIC = (process.env.S3_PUBLIC || '0') === '1'
+
+export const s3 = new S3Client({
+  region: S3_REGION,
+  endpoint: S3_ENDPOINT || undefined,
+  forcePathStyle: !!S3_ENDPOINT,
+})
+
+export function s3PublicUrl(key: string) {
+  if (!S3_PUBLIC) return ''
+  if (S3_ENDPOINT) return `${S3_ENDPOINT.replace(/\/$/,'')}/${S3_BUCKET}/${key}`
+  return `https://${S3_BUCKET}.s3.${S3_REGION}.amazonaws.com/${key}`
+}
+
+export async function putObject(key: string, body: Buffer, contentType: string) {
+  await s3.send(new PutObjectCommand({ Bucket: S3_BUCKET, Key: key, Body: body, ContentType: contentType, ACL: S3_PUBLIC ? 'public-read' : undefined }))
+}
+
+export async function deleteObject(key: string) {
+  await s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }))
+}

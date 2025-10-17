@@ -1,0 +1,93 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Photo {
+  id          Int      @id @default(autoincrement())
+  keyOriginal String   @unique
+  keyThumb    String
+  keySm       String
+  keyMd       String
+  keyLg       String
+  width       Int
+  height      Int
+  lat         Float?
+  lng         Float?
+  takenAt     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tags        PhotoTag[]
+  albums      AlbumPhoto[]
+}
+
+model Video {
+  id          Int      @id @default(autoincrement())
+  keyOriginal String   @unique
+  keyThumb    String?  // Optional thumbnail
+  keyPreview  String?  // Optional preview/compressed version
+  width       Int?
+  height      Int?
+  duration    Int?     // Duration in seconds
+  fileSize    Int?     // File size in bytes
+  lat         Float?
+  lng         Float?
+  takenAt     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tags        VideoTag[]
+  albums      AlbumVideo[]
+}
+
+model Tag {
+  id        Int        @id @default(autoincrement())
+  name      String     @unique
+  createdAt DateTime   @default(now())
+  photos    PhotoTag[]
+  videos    VideoTag[]
+}
+
+model Album {
+  id          Int          @id @default(autoincrement())
+  title       String       @unique
+  description String?
+  createdAt   DateTime     @default(now())
+  photos      AlbumPhoto[]
+  videos      AlbumVideo[]
+}
+
+model PhotoTag {
+  photo   Photo @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  photoId Int
+  tag     Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tagId   Int
+  @@id([photoId, tagId])
+}
+
+model VideoTag {
+  video   Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  videoId Int
+  tag     Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tagId   Int
+  @@id([videoId, tagId])
+}
+
+model AlbumPhoto {
+  album   Album @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  albumId Int
+  photo   Photo @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  photoId Int
+  @@id([albumId, photoId])
+}
+
+model AlbumVideo {
+  album   Album @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  albumId Int
+  video   Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  videoId Int
+  @@id([albumId, videoId])
+}

@@ -1,0 +1,106 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { prisma } from '@/lib/db'
+import { s3PublicUrl, deleteObject } from '@/lib/s3'
+
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url)
+    const tag = searchParams.get('tag') ?? undefined
+    const albumId = searchParams.get('album_id') ? Number(searchParams.get('album_id')) : undefined
+    const limit = Math.min(Number(searchParams.get('limit')) || 50, 200) // Default to 50, max 200
+    const offset = Number(searchParams.get('offset')) || 0
+
+    const where: any = {}
+    if (tag) where.tags = { some: { tag: { name: { equals: tag } } } }
+    if (albumId) where.albums = { some: { albumId } }
+
+    const rows = await prisma.video.findMany({ 
+      where, 
+      orderBy: { createdAt: 'desc' }, 
+      take: limit,
+      skip: offset,
+      include: { 
+        tags: { include: { tag: true } }, 
+        albums: { include: { album: true } } 
+      } 
+    })
+    
+    const result = rows.map((v: any) => ({
+      id: v.id,
+      type: 'video',
+      urls: {
+        original: `/api/videos/stream?key=${encodeURIComponent(v.keyOriginal)}`,
+        thumb: v.keyThumb ? (s3PublicUrl(v.keyThumb) || `/api/videos/url?key=${encodeURIComponent(v.keyThumb)}`) : null,
+        preview: v.keyPreview ? (s3PublicUrl(v.keyPreview) || `/api/videos/url?key=${encodeURIComponent(v.keyPreview)}`) : null,
+      },
+      width: v.width, 
+      height: v.height, 
+      duration: v.duration,
+      fileSize: v.fileSize,
+      lat: v.lat, 
+      lng: v.lng, 
+      taken_at: v.takenAt,
+      createdAt: v.createdAt,
+      tags: v.tags?.map((t: any) => ({ id: t.tagId, name: t.tag?.name })) || [],
+      albums: v.albums?.map((a: any) => ({ id: a.albumId, title: a.album?.title, description: a.album?.description })) || []
+    }))
+    
+    return NextResponse.json(result)
+  } catch (error) {
+    console.error('Video API error:', error)
+    return NextResponse.json(
+      { error: 'Failed to fetch videos', details: error instanceof Error ? error.message : 'Unknown error' }, 
+      { status: 500 }
+    )
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const ids: number[] = await req.json()
+    
+    // Get the video records before deleting to retrieve S3 keys
+    const videos = await prisma.video.findMany({
+      where: { id: { in: ids } },
+      select: { 
+        id: true,
+        keyOriginal: true, 
+        keyThumb: true, 
+        keyPreview: true 
+      }
+    })
+    
+    // Delete from database first
+    await prisma.video.deleteMany({ where: { id: { in: ids } } })
+    
+    // Delete from S3
+    const deletePromises: Promise<void>[] = []
+    for (const video of videos) {
+      // Always delete the original
+      deletePromises.push(deleteObject(video.keyOriginal))
+      
+      // Delete thumbnail and preview if they exist
+      if (video.keyThumb) {
+        deletePromises.push(deleteObject(video.keyThumb))
+      }
+      if (video.keyPreview) {
+        deletePromises.push(deleteObject(video.keyPreview))
+      }
+    }
+    
+    // Execute all S3 deletions in parallel
+    await Promise.allSettled(deletePromises) // Use allSettled to continue even if some deletions fail
+    
+    return NextResponse.json({ 
+      deleted: ids, 
+      s3FilesDeleted: deletePromises.length,
+      videosProcessed: videos.length 
+    })
+  } catch (error) {
+    console.error('Video DELETE error:', error)
+    return NextResponse.json(
+      { error: 'Failed to delete videos', details: error instanceof Error ? error.message : 'Unknown error' }, 
+      { status: 500 }
+    )
+  }
+}
