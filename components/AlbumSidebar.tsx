@@ -3,17 +3,18 @@ import { useState } from 'react'
 import { 
   HiFolderAdd, HiCollection, HiTag, 
   HiOutlineFolder, HiOutlineCollection, HiOutlineTag,
-  HiChevronDown, HiChevronRight, HiPlus
+  HiChevronDown, HiChevronRight, HiPlus, HiPencil, HiTrash, HiCheck, HiX
 } from 'react-icons/hi'
 import { 
   MdPhotoLibrary, MdFolder, MdLabel, MdAdd, 
   MdExpandMore, MdExpandLess, MdCollections,
-  MdPhoto, MdMovie, MdVideoLibrary
+  MdPhoto, MdMovie, MdVideoLibrary, MdEdit, MdDelete, MdSettings
 } from 'react-icons/md'
 
-export default function AlbumSidebar({ albums, active, onSelect, onCreate, mediaType, tags, activeTag, onSelectTag }:{ 
+export default function AlbumSidebar({ albums, active, onSelect, onCreate, mediaType, tags, activeTag, onSelectTag, onManageTags }:{ 
   albums:any[]; active:any; onSelect:(a:any)=>void; onCreate:(title:string)=>void; mediaType?: 'photos' | 'videos' | 'all'; 
   tags?: any[]; activeTag?: string | null; onSelectTag?: (tag: string | null) => void;
+  onManageTags?: () => void;
 }){
   const [title, setTitle] = useState('')
   const [albumsExpanded, setAlbumsExpanded] = useState(true)
@@ -137,6 +138,8 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
           )}
         </div>
 
+
+
         {/* Tags Section */}
         {tags && tags.length > 0 && (
           <div className="space-y-3">
@@ -229,6 +232,17 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
             )}
           </div>
         )}
+      </div>
+
+      {/* Manage Tags Section */}
+      <div className="p-4 border-t border-gray-200">
+        <button
+          onClick={onManageTags}
+          className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-700 hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 hover:text-blue-700 transition-all duration-200 text-sm font-medium"
+        >
+          <MdSettings className="w-5 h-5" />
+          <span>Manage Tags</span>
+        </button>
       </div>
     </aside>
   )

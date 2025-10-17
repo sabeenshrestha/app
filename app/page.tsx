@@ -1,6 +1,6 @@
 'use client'
-import { useEffect, useState } from 'react'
-import { HiPhotograph, HiVideoCamera, HiViewGrid, HiRefresh, HiCheck } from 'react-icons/hi'
+import { useEffect, useState, useCallback, useRef } from 'react'
+import { HiPhotograph, HiVideoCamera, HiViewGrid, HiRefresh, HiCheck, HiCog } from 'react-icons/hi'
 import { BiLoaderAlt } from 'react-icons/bi'
 import { MdPhoto, MdMovie, MdGridView } from 'react-icons/md'
 import AlbumSidebar from '@/components/AlbumSidebar'
@@ -10,6 +10,7 @@ import Gallery from '@/components/Gallery'
 import VideoPlayer from '@/components/VideoPlayer'
 import TagModal from '@/components/TagModal'
 import UntagModal from '@/components/UntagModal'
+import TagManagement from '@/components/TagManagement'
 
 export default function Page(){
   const [media, setMedia] = useState<any[]>([])
@@ -33,12 +34,18 @@ export default function Page(){
   // Tag modal state
   const [isTagModalOpen, setIsTagModalOpen] = useState(false)
   const [isUntagModalOpen, setIsUntagModalOpen] = useState(false)
+  
+  // Tag management state
+  const [showTagManagement, setShowTagManagement] = useState(false)
+  
+  // Ref for scrollable container
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   const videos = media.filter(m => m.type === 'video')
   const selectedMedia = media.filter(item => selected.has(item.id))
   const ITEMS_PER_PAGE = 20
 
-  const refresh = async (append = false) => {
+  const refresh = useCallback(async (append = false) => {
     if (!append) {
       setLoading(true)
       setCurrentOffset(0)
@@ -67,6 +74,7 @@ export default function Page(){
       }
       
       // Load actual data based on selected media type with pagination
+      let hasMorePhotos = false
       if (mediaType === 'photos' || mediaType === 'all') {
         const photoUrl = '/api/photos' + (filterTag || activeTag || activeAlbum?.id ? `?${new URLSearchParams({
           ...(filterTag && { tag: filterTag }),
@@ -79,9 +87,11 @@ export default function Page(){
           const photos = await photoResponse.json()
           const newPhotos = photos.slice(offset, offset + ITEMS_PER_PAGE).map((p: any) => ({ ...p, type: 'photo' }))
           allMedia = [...allMedia, ...newPhotos]
+          hasMorePhotos = newPhotos.length === ITEMS_PER_PAGE && offset + ITEMS_PER_PAGE < photos.length
         }
       }
       
+      let hasMoreVideos = false
       if (mediaType === 'videos' || mediaType === 'all') {
         const videoUrl = '/api/videos?' + new URLSearchParams({
           ...(filterTag && { tag: filterTag }),
@@ -96,10 +106,18 @@ export default function Page(){
           const videos = await videoResponse.json()
           const newVideos = videos.map((v: any) => ({ ...v, type: 'video' }))
           allMedia = [...allMedia, ...newVideos]
-          
-          // Check if there are more videos to load
-          setHasMore(videos.length === ITEMS_PER_PAGE)
+          hasMoreVideos = videos.length === ITEMS_PER_PAGE
         }
+      }
+      
+      // Set hasMore based on media type
+      if (mediaType === 'photos') {
+        setHasMore(hasMorePhotos)
+      } else if (mediaType === 'videos') {
+        setHasMore(hasMoreVideos)
+      } else {
+        // For 'all' mode, we have more if either photos or videos have more
+        setHasMore(hasMorePhotos || hasMoreVideos)
       }
       
       // Sort by creation date
@@ -113,11 +131,94 @@ export default function Page(){
       setLoading(false)
       setLoadingMore(false)
     }
-  }
+  }, [filterTag, activeTag, activeAlbum, mediaType, currentOffset, media])
 
-  const loadMore = () => {
+  const loadMore = useCallback(() => {
     if (!loadingMore && hasMore) {
+      console.log('Loading more content...', { loadingMore, hasMore, mediaLength: media.length })
       refresh(true)
+    } else {
+      console.log('Cannot load more:', { loadingMore, hasMore, mediaLength: media.length })
+    }
+  }, [loadingMore, hasMore, refresh, media.length])
+
+  // Infinite scroll functionality
+  useEffect(() => {
+    if (showTagManagement) return // Don't set up scroll listener in tag management
+
+    const handleScroll = (e?: Event) => {
+      let scrollTop: number, clientHeight: number, scrollHeight: number
+      
+      if (e && e.target) {
+        // Container scroll
+        const target = e.target as HTMLElement
+        scrollTop = target.scrollTop
+        clientHeight = target.clientHeight
+        scrollHeight = target.scrollHeight
+      } else {
+        // Window scroll fallback
+        scrollTop = window.pageYOffset || document.documentElement.scrollTop
+        clientHeight = window.innerHeight
+        scrollHeight = document.documentElement.offsetHeight
+      }
+
+      const distanceFromBottom = scrollHeight - (scrollTop + clientHeight)
+
+      // Load more when user is within 200px of the bottom
+      if (distanceFromBottom <= 200 && hasMore && !loadingMore) {
+        console.log('Scroll trigger:', { 
+          scrollTop, 
+          clientHeight, 
+          scrollHeight, 
+          distanceFromBottom,
+          hasMore,
+          loadingMore
+        })
+        loadMore()
+      }
+    }
+
+    const throttledHandleScroll = throttle(handleScroll, 200)
+    
+    // Use ref to get the scrollable container
+    const scrollContainer = scrollContainerRef.current
+    
+    if (scrollContainer) {
+      scrollContainer.addEventListener('scroll', throttledHandleScroll)
+      console.log('Attached scroll listener to container via ref')
+      
+      return () => {
+        scrollContainer.removeEventListener('scroll', throttledHandleScroll)
+      }
+    } else {
+      // Fallback to window scroll
+      const windowScrollHandler = () => throttledHandleScroll()
+      window.addEventListener('scroll', windowScrollHandler)
+      console.log('Attached scroll listener to window (fallback)')
+      
+      return () => {
+        window.removeEventListener('scroll', windowScrollHandler)
+      }
+    }
+  }, [loadMore, showTagManagement, hasMore, loadingMore])
+
+  // Throttle function to limit scroll event frequency
+  const throttle = (func: Function, delay: number) => {
+    let timeoutId: NodeJS.Timeout
+    let lastExecTime = 0
+    return function (this: any, ...args: any[]) {
+      const currentTime = Date.now()
+      
+      if (currentTime - lastExecTime > delay) {
+        func.apply(this, args)
+        lastExecTime = currentTime
+      } else {
+        clearTimeout(timeoutId)
+        timeoutId = setTimeout(() => {
+          func.apply(this, args)
+          lastExecTime = Date.now()
+        }, delay - (currentTime - lastExecTime))
+      }
     }
   }
 
@@ -339,6 +440,8 @@ export default function Page(){
     await refresh()
   }
 
+
+
   return (
     <div className="h-screen flex bg-gray-100">
       {/* Sidebar */}
@@ -352,6 +455,7 @@ export default function Page(){
           tags={tags}
           activeTag={activeTag}
           onSelectTag={handleSelectTag}
+          onManageTags={() => setShowTagManagement(true)}
         />
       </div>
       
@@ -360,125 +464,159 @@ export default function Page(){
         {/* Header */}
         <div className="bg-white shadow-sm border-b border-gray-200 p-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <h1 className="text-xl font-semibold text-gray-900">Media Gallery</h1>
-            <div className="flex items-center gap-2 bg-gray-100 rounded-lg p-1">
-              <button 
-                onClick={() => setMediaType('all')}
-                className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
-                  mediaType === 'all' 
-                    ? 'bg-white shadow text-blue-600 font-medium' 
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                <MdGridView className="w-4 h-4" />
-                All ({totalCounts.photos + totalCounts.videos})
-              </button>
-              <button 
-                onClick={() => setMediaType('photos')}
-                className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
-                  mediaType === 'photos' 
-                    ? 'bg-white shadow text-green-600 font-medium' 
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                <MdPhoto className="w-4 h-4" />
-                Photos ({totalCounts.photos})
-              </button>
-              <button 
-                onClick={() => setMediaType('videos')}
-                className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
-                  mediaType === 'videos' 
-                    ? 'bg-white shadow text-purple-600 font-medium' 
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                <MdMovie className="w-4 h-4" />
-                Videos ({totalCounts.videos})
-              </button>
-            </div>
-          </div>
-          {loading && (
-            <div className="flex items-center gap-2 text-sm text-gray-500">
-              <BiLoaderAlt className="w-4 h-4 animate-spin" />
-              Loading...
-            </div>
-          )}
-        </div>
-        
-        {/* Main Content Area */}
-        <div className="flex-1 overflow-y-auto bg-gray-50">
-          <div className="p-6 space-y-6 max-w-full">
-            {/* Toolbar */}
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-              <Toolbar 
-                tags={tags} 
-                filterTag={filterTag} 
-                onFilterTag={setFilterTag} 
-                onDelete={onDelete} 
-                onAddToAlbum={onAddToAlbum} 
-                onSelectNone={onSelectNone} 
-                onSelectAll={onSelectAll} 
-                onApplyTag={handleApplyTagClick}
-                onUntag={handleUntagClick}
-                selectedCount={selected.size} 
-                totalCount={media.length} 
-              />
-            </div>
-            
-            {/* Uploader - Hidden for now */}
-            {false && (
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-                <Uploader onUpload={onUpload} />
-              </div>
-            )}
-            
-            {/* Main Gallery */}
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-              {media.length === 0 && !loading ? (
-                <div className="text-center py-12">
-                  <div className="text-gray-400 mb-4">
-                    <MdPhoto className="w-16 h-16 mx-auto" />
-                  </div>
-                  <h3 className="text-lg font-medium text-gray-900 mb-2">No media found</h3>
-                  <p className="text-gray-600">Upload some photos or videos to get started!</p>
-                </div>
-              ) : (
-                <Gallery photos={media} selected={selected} setSelected={setSelected} onVideoClick={handleVideoClick} />
-              )}
-            </div>
-            
-            {/* Load More Button */}
-            {hasMore && media.length > 0 && (
-              <div className="flex justify-center mt-8">
-                <button
-                  onClick={loadMore}
-                  disabled={loadingMore}
-                  className="bg-gradient-to-r from-blue-500 to-blue-600 text-white px-8 py-3 rounded-xl hover:from-blue-600 hover:to-blue-700 active:from-blue-700 active:to-blue-800 transition-all duration-200 flex items-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed font-medium shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 disabled:transform-none"
+            <h1 className="text-xl font-semibold text-gray-900">
+              {showTagManagement ? 'Tag Management' : 'Media Gallery'}
+            </h1>
+            {!showTagManagement && (
+              <div className="flex items-center gap-2 bg-gray-100 rounded-lg p-1">
+                <button 
+                  onClick={() => setMediaType('all')}
+                  className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
+                    mediaType === 'all' 
+                      ? 'bg-white shadow text-blue-600 font-medium' 
+                      : 'text-gray-600 hover:text-gray-900'
+                  }`}
                 >
-                  {loadingMore ? (
-                    <>
-                      <BiLoaderAlt className="w-5 h-5 animate-spin" />
-                      Loading more...
-                    </>
-                  ) : (
-                    <>
-                      <HiPhotograph className="w-5 h-5" />
-                      Load More ({media.length} of {totalCounts.photos + totalCounts.videos})
-                    </>
-                  )}
+                  <MdGridView className="w-4 h-4" />
+                  All ({totalCounts.photos + totalCounts.videos})
+                </button>
+                <button 
+                  onClick={() => setMediaType('photos')}
+                  className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
+                    mediaType === 'photos' 
+                      ? 'bg-white shadow text-green-600 font-medium' 
+                      : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  <MdPhoto className="w-4 h-4" />
+                  Photos ({totalCounts.photos})
+                </button>
+                <button 
+                  onClick={() => setMediaType('videos')}
+                  className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
+                    mediaType === 'videos' 
+                      ? 'bg-white shadow text-purple-600 font-medium' 
+                      : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  <MdMovie className="w-4 h-4" />
+                  Videos ({totalCounts.videos})
                 </button>
               </div>
             )}
-            
-            {/* No more items message */}
-            {!hasMore && media.length > 0 && (
-              <div className="text-center mt-8 py-6 bg-gray-50 rounded-xl border border-gray-200">
-                <HiCheck className="w-8 h-8 text-green-500 mx-auto mb-2" />
-                <p className="text-gray-600 font-medium">You've reached the end!</p>
-                <p className="text-gray-500 text-sm">Showing all {media.length} items.</p>
+          </div>
+          <div className="flex items-center gap-3">
+            {showTagManagement && (
+              <button
+                onClick={() => setShowTagManagement(false)}
+                className="px-4 py-2 rounded-lg flex items-center gap-2 text-sm font-medium bg-blue-100 text-blue-700 hover:bg-blue-200 transition-colors"
+              >
+                Back to Gallery
+              </button>
+            )}
+            {loading && (
+              <div className="flex items-center gap-2 text-sm text-gray-500">
+                <BiLoaderAlt className="w-4 h-4 animate-spin" />
+                Loading...
               </div>
             )}
           </div>
+        </div>
+        
+        {/* Main Content Area */}
+        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto bg-gray-50">
+          {showTagManagement ? (
+            <TagManagement />
+          ) : (
+            <div className="p-6 space-y-6 max-w-full">
+              {/* Toolbar */}
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+                <Toolbar 
+                  tags={tags} 
+                  filterTag={filterTag} 
+                  onFilterTag={setFilterTag} 
+                  onDelete={onDelete} 
+                  onAddToAlbum={onAddToAlbum} 
+                  onSelectNone={onSelectNone} 
+                  onSelectAll={onSelectAll} 
+                  onApplyTag={handleApplyTagClick}
+                  onUntag={handleUntagClick}
+                  selectedCount={selected.size} 
+                  totalCount={media.length} 
+                />
+              </div>
+              
+              {/* Uploader - Hidden for now */}
+              {false && (
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+                  <Uploader onUpload={onUpload} />
+                </div>
+              )}
+              
+              {/* Main Gallery */}
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                {media.length === 0 && !loading ? (
+                  <div className="text-center py-12">
+                    <div className="text-gray-400 mb-4">
+                      <MdPhoto className="w-16 h-16 mx-auto" />
+                    </div>
+                    <h3 className="text-lg font-medium text-gray-900 mb-2">No media found</h3>
+                    <p className="text-gray-600">Upload some photos or videos to get started!</p>
+                  </div>
+                ) : (
+                  <Gallery photos={media} selected={selected} setSelected={setSelected} onVideoClick={handleVideoClick} />
+                )}
+              </div>
+              
+              {/* Infinite scroll loading indicator */}
+              {loadingMore && (
+                <div className="flex justify-center mt-8 py-6">
+                  <div className="flex items-center gap-3 text-gray-600">
+                    <BiLoaderAlt className="w-6 h-6 animate-spin" />
+                    <span className="font-medium">Loading more content...</span>
+                  </div>
+                </div>
+              )}
+              
+              {/* Show item count when there's content */}
+              {media.length > ITEMS_PER_PAGE && !loadingMore && (
+                <div className="text-center mt-6 py-3 text-sm text-gray-500">
+                  Showing {media.length} of {totalCounts.photos + totalCounts.videos} items
+                </div>
+              )}
+              
+              {/* Debug: Manual load more button (remove this later) */}
+              {hasMore && (
+                <div className="text-center mt-4">
+                  <button
+                    onClick={() => loadMore()}
+                    disabled={loadingMore}
+                    className="px-4 py-2 bg-gray-200 text-gray-700 rounded text-sm hover:bg-gray-300 disabled:opacity-50"
+                  >
+                    Debug: Manual Load More
+                  </button>
+                </div>
+              )}
+              
+              {/* No more items message */}
+              {!hasMore && media.length > 0 && !loadingMore && (
+                <div className="text-center mt-8 py-6 bg-gradient-to-r from-gray-50 to-gray-100 rounded-xl border border-gray-200">
+                  <HiCheck className="w-8 h-8 text-green-500 mx-auto mb-2" />
+                  <p className="text-gray-600 font-medium">You've reached the end!</p>
+                  <p className="text-gray-500 text-sm">Showing all {media.length} items.</p>
+                </div>
+              )}
+              
+              {/* No more items message */}
+              {!hasMore && media.length > 0 && (
+                <div className="text-center mt-8 py-6 bg-gray-50 rounded-xl border border-gray-200">
+                  <HiCheck className="w-8 h-8 text-green-500 mx-auto mb-2" />
+                  <p className="text-gray-600 font-medium">You've reached the end!</p>
+                  <p className="text-gray-500 text-sm">Showing all {media.length} items.</p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
       
