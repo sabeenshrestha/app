@@ -1,20 +1,19 @@
 'use client'
 import { useState } from 'react'
 import { 
-  HiTag, HiOutlineTag, HiChevronDown, HiChevronRight
+  HiChevronRight
 } from 'react-icons/hi'
 import { 
   MdPhotoLibrary, MdFolder, MdLabel, 
   MdCollections, MdPhoto, MdMovie, MdSettings
 } from 'react-icons/md'
 
-export default function AlbumSidebar({ albums, active, onSelect, onCreate, mediaType, tags, activeTag, onSelectTag, onManageTags }:{ 
+export default function AlbumSidebar({ albums, active, onSelect, onCreate, mediaType, tags, activeTag, onSelectTag, onManageTags, activeSection, onSetActiveSection }:{ 
   albums:any[]; active:any; onSelect:(a:any)=>void; onCreate:(title:string)=>void; mediaType?: 'photos' | 'videos' | 'all'; 
   tags?: any[]; activeTag?: string | null; onSelectTag?: (tag: string | null) => void;
-  onManageTags?: () => void;
+  onManageTags?: () => void; activeSection?: 'albums' | 'tags'; onSetActiveSection?: (section: 'albums' | 'tags') => void;
 }){
   const [title, setTitle] = useState('')
-  const [tagsExpanded, setTagsExpanded] = useState(true)
   
   // Filter albums based on media type
   const filteredAlbums = albums.filter(album => {
@@ -63,9 +62,12 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
         {/* Albums Count Display */}
         <div className="space-y-3">
           <button
-            onClick={()=>onSelect(null)}
+            onClick={() => {
+              onSelect(null)
+              onSetActiveSection?.('albums')
+            }}
             className={`w-full flex items-center gap-2 text-left text-gray-900 font-medium hover:text-amber-600 transition-colors px-3 py-2 rounded-lg ${
-              !active ? 'bg-amber-50 text-amber-700' : 'hover:bg-gray-50'
+              activeSection === 'albums' ? 'bg-amber-50 text-amber-700' : 'hover:bg-gray-50'
             }`}
           >
             <MdFolder className="w-5 h-5 text-amber-500" />
@@ -86,108 +88,54 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
 
 
 
-        {/* Tags Section */}
+        {/* Tags Count Display */}
         {tags && tags.length > 0 && (
           <div className="space-y-3">
             <button
-              onClick={() => setTagsExpanded(!tagsExpanded)}
-              className="w-full flex items-center gap-2 text-left text-gray-900 font-medium hover:text-green-600 transition-colors"
+              onClick={() => {
+                onSelectTag?.(null)
+                onSetActiveSection?.('tags')
+              }}
+              className={`w-full flex items-center gap-2 text-left text-gray-900 font-medium hover:text-green-600 transition-colors px-3 py-2 rounded-lg ${
+                activeSection === 'tags' ? 'bg-green-50 text-green-700' : 'hover:bg-gray-50'
+              }`}
             >
-              {tagsExpanded ? (
-                <HiChevronDown className="w-4 h-4 text-gray-500" />
-              ) : (
-                <HiChevronRight className="w-4 h-4 text-gray-500" />
-              )}
               <MdLabel className="w-5 h-5 text-green-500" />
               <span>Tags</span>
               <span className="ml-auto text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded-full">
                 {tags.length}
               </span>
             </button>
-
-            {tagsExpanded && (
-              <div className="space-y-2 ml-6">
-                {/* All Tags */}
-                <button 
-                  onClick={() => onSelectTag?.(null)} 
-                  className={`w-full text-left px-3 py-2.5 rounded-lg transition-all duration-200 ${
-                    !activeTag 
-                      ? 'bg-gradient-to-r from-green-50 to-green-100 text-green-700 border border-green-200 shadow-sm' 
-                      : 'text-gray-700 hover:bg-gray-50 hover:shadow-sm'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <HiOutlineTag className={`w-4 h-4 flex-shrink-0 ${
-                      !activeTag ? 'text-green-600' : 'text-gray-400'
-                    }`} />
-                    <span className="font-medium text-sm">All Tags</span>
-                  </div>
-                </button>
-                
-                {/* Tag List */}
-                <div className="space-y-1 max-h-32 overflow-y-auto">
-                  {tags.map(tag => (
-                    <button 
-                      key={tag.id} 
-                      onClick={() => onSelectTag?.(tag.name)} 
-                      className={`w-full text-left px-3 py-2.5 rounded-lg transition-all duration-200 ${
-                        activeTag === tag.name 
-                          ? 'bg-gradient-to-r from-green-50 to-green-100 text-green-700 border border-green-200 shadow-sm' 
-                          : 'text-gray-700 hover:bg-gray-50 hover:shadow-sm'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <div className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                          activeTag === tag.name ? 'bg-green-500' : 'bg-gray-300'
-                        }`} />
-                        <span className="flex-1 truncate text-sm font-medium">{tag.name}</span>
-                        
-                        {/* Media count badge */}
-                        {tag.totalCount > 0 && (
-                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                            activeTag === tag.name 
-                              ? 'bg-green-200 text-green-800' 
-                              : 'bg-gray-100 text-gray-600'
-                          }`}>
-                            {tag.totalCount}
-                          </span>
-                        )}
-                      </div>
-                      
-                      {/* Detailed counts when expanded/active */}
-                      {activeTag === tag.name && (tag.photoCount > 0 || tag.videoCount > 0) && (
-                        <div className="flex items-center gap-2 mt-1.5 ml-4">
-                          {tag.photoCount > 0 && (
-                            <span className="flex items-center gap-1 bg-green-200 text-green-700 px-2 py-0.5 rounded-full text-xs font-medium">
-                              <MdPhoto className="w-3 h-3" />
-                              {tag.photoCount}
-                            </span>
-                          )}
-                          {tag.videoCount > 0 && (
-                            <span className="flex items-center gap-1 bg-purple-200 text-purple-700 px-2 py-0.5 rounded-full text-xs font-medium">
-                              <MdMovie className="w-3 h-3" />
-                              {tag.videoCount}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            
+            <div className="ml-7 text-sm text-gray-600">
+              {tags.length === 0 ? (
+                <p>No tags created yet</p>
+              ) : (
+                <p>{tags.length} tag{tags.length !== 1 ? 's' : ''} available</p>
+              )}
+            </div>
           </div>
         )}
       </div>
 
       {/* Manage Tags Section */}
-      <div className="p-4 border-t border-gray-200">
+      <div className="p-4 border-t border-gray-200 bg-gradient-to-r from-gray-50 to-slate-50">
         <button
           onClick={onManageTags}
-          className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-700 hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 hover:text-blue-700 transition-all duration-200 text-sm font-medium"
+          className="group w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-white border-2 border-gray-200 hover:border-blue-300 hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 transition-all duration-300 text-sm font-medium shadow-sm hover:shadow-md transform hover:scale-105"
         >
-          <MdSettings className="w-5 h-5" />
-          <span>Manage Tags</span>
+          <div className="p-2 bg-gray-100 rounded-lg group-hover:bg-blue-100 transition-colors">
+            <MdSettings className="w-4 h-4 text-gray-600 group-hover:text-blue-600 transition-colors" />
+          </div>
+          <div className="flex-1 text-left">
+            <div className="text-gray-900 group-hover:text-blue-700 transition-colors font-semibold">
+              Manage Tags
+            </div>
+            <div className="text-xs text-gray-500 group-hover:text-blue-600 transition-colors">
+              Create, edit and organize tags
+            </div>
+          </div>
+          <HiChevronRight className="w-4 h-4 text-gray-400 group-hover:text-blue-500 transition-all transform group-hover:translate-x-1" />
         </button>
       </div>
     </aside>
