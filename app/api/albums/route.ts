@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 
+// Force dynamic rendering for this route
+export const dynamic = 'force-dynamic'
+
 export async function GET() {
   const rows = await prisma.album.findMany({ orderBy: { createdAt: 'desc' } })
   return NextResponse.json(rows)

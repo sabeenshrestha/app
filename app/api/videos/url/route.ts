@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { s3 } from '@/lib/s3'
 import { GetObjectCommand } from '@aws-sdk/client-s3'
 
+// Force dynamic rendering for this route
+export const dynamic = 'force-dynamic'
+
 const S3_BUCKET = process.env.S3_BUCKET as string
 
 export async function GET(req: NextRequest) {

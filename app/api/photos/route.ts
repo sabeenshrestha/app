@@ -4,6 +4,9 @@ import { makeVariants } from '@/lib/images'
 import { parseExif } from '@/lib/exif'
 import { putObject, s3PublicUrl, deleteObject } from '@/lib/s3'
 
+// Force dynamic rendering for this route
+export const dynamic = 'force-dynamic'
+
 function key(base: string, suffix: string) { return `${base}.${suffix}.jpg` }
 
 export async function GET(req: NextRequest) {

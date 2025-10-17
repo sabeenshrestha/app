@@ -1,5 +1,8 @@
-import { NextRequest } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import { S3Client, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3'
+
+// Force dynamic rendering for this route
+export const dynamic = 'force-dynamic'
 
 const s3 = new S3Client({ 
   region: process.env.S3_REGION || 'ap-southeast-2', 
