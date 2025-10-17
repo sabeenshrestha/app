@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { 
-  HiChevronRight
+  HiChevronRight, HiCog
 } from 'react-icons/hi'
 import { 
   MdPhotoLibrary, MdFolder, MdLabel, 
@@ -11,7 +11,7 @@ import {
 export default function AlbumSidebar({ albums, active, onSelect, onCreate, mediaType, tags, activeTag, onSelectTag, onManageTags, activeSection, onSetActiveSection }:{ 
   albums:any[]; active:any; onSelect:(a:any)=>void; onCreate:(title:string)=>void; mediaType?: 'photos' | 'videos' | 'all'; 
   tags?: any[]; activeTag?: string | null; onSelectTag?: (tag: string | null) => void;
-  onManageTags?: () => void; activeSection?: 'albums' | 'tags'; onSetActiveSection?: (section: 'albums' | 'tags') => void;
+  onManageTags?: () => void; activeSection?: 'albums' | 'tags' | 'config'; onSetActiveSection?: (section: 'albums' | 'tags' | 'config') => void;
 }){
   const [title, setTitle] = useState('')
   
@@ -39,26 +39,6 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
       {/* Navigation */}
       <div className="flex-1 p-4 space-y-6 overflow-y-auto">
         
-        {/* Quick Access */}
-        <div className="space-y-2">
-          <button 
-            onClick={()=>onSelect(null)} 
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
-              !active 
-                ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white shadow-lg' 
-                : 'text-gray-700 hover:bg-gray-50 border border-gray-200'
-            }`}
-          >
-            <MdPhotoLibrary className="w-5 h-5 flex-shrink-0" />
-            <div className="flex-1 text-left">
-              <div className="font-medium">All Media</div>
-              <div className={`text-xs ${!active ? 'text-blue-100' : 'text-gray-500'}`}>
-                View everything
-              </div>
-            </div>
-          </button>
-        </div>
-
         {/* Albums Count Display */}
         <div className="space-y-3">
           <button
@@ -116,6 +96,25 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
             </div>
           </div>
         )}
+
+        {/* Configuration Section */}
+        <div className="space-y-3">
+          <button
+            onClick={() => {
+              onSetActiveSection?.('config')
+            }}
+            className={`w-full flex items-center gap-2 text-left text-gray-900 font-medium hover:text-purple-600 transition-colors px-3 py-2 rounded-lg ${
+              activeSection === 'config' ? 'bg-purple-50 text-purple-700' : 'hover:bg-gray-50'
+            }`}
+          >
+            <HiCog className="w-5 h-5 text-purple-500" />
+            <span>Configuration</span>
+          </button>
+          
+          <div className="ml-7 text-sm text-gray-600">
+            <p>Import and manage settings</p>
+          </div>
+        </div>
       </div>
 
       {/* Manage Tags Section */}

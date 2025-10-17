@@ -11,6 +11,7 @@ import VideoPlayer from '@/components/VideoPlayer'
 import TagModal from '@/components/TagModal'
 import UntagModal from '@/components/UntagModal'
 import TagManagement from '@/components/TagManagement'
+import Configuration from '@/components/Configuration'
 
 export default function Page(){
   const [media, setMedia] = useState<any[]>([])
@@ -38,8 +39,8 @@ export default function Page(){
   // Tag management state
   const [showTagManagement, setShowTagManagement] = useState(false)
   
-  // Active section state (albums or tags)
-  const [activeSection, setActiveSection] = useState<'albums' | 'tags'>('albums')
+  // Active section state (albums, tags, or config)
+  const [activeSection, setActiveSection] = useState<'albums' | 'tags' | 'config'>('albums')
   
   // Ref for scrollable container
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -478,9 +479,9 @@ export default function Page(){
         <div className="bg-white shadow-sm border-b border-gray-200 p-4 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <h1 className="text-xl font-semibold text-gray-900">
-              {showTagManagement ? 'Tag Management' : 'Media Gallery'}
+              {showTagManagement ? 'Tag Management' : activeSection === 'config' ? 'Configuration' : 'Media Gallery'}
             </h1>
-            {!showTagManagement && (
+            {!showTagManagement && activeSection !== 'config' && (
               <div className="flex items-center gap-2 bg-gray-100 rounded-lg p-1">
                 <button 
                   onClick={() => setMediaType('all')}
@@ -542,22 +543,24 @@ export default function Page(){
             <TagManagement />
           ) : (
             <div className="p-6 space-y-6 max-w-full">
-              {/* Toolbar */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-                <Toolbar 
-                  tags={tags} 
-                  filterTag={filterTag} 
-                  onFilterTag={setFilterTag} 
-                  onDelete={onDelete} 
-                  onAddToAlbum={onAddToAlbum} 
-                  onSelectNone={onSelectNone} 
-                  onSelectAll={onSelectAll} 
-                  onApplyTag={handleApplyTagClick}
-                  onUntag={handleUntagClick}
-                  selectedCount={selected.size} 
-                  totalCount={media.length} 
-                />
-              </div>
+              {/* Toolbar - Only show when NOT in config section */}
+              {activeSection !== 'config' && (
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+                  <Toolbar 
+                    tags={tags} 
+                    filterTag={filterTag} 
+                    onFilterTag={setFilterTag} 
+                    onDelete={onDelete} 
+                    onAddToAlbum={onAddToAlbum} 
+                    onSelectNone={onSelectNone} 
+                    onSelectAll={onSelectAll} 
+                    onApplyTag={handleApplyTagClick}
+                    onUntag={handleUntagClick}
+                    selectedCount={selected.size} 
+                    totalCount={media.length} 
+                  />
+                </div>
+              )}
 
               {/* Albums Section - Only show when albums is active */}
               {activeSection === 'albums' && (
@@ -911,6 +914,11 @@ export default function Page(){
                   </div>
                 </div>
               )}
+
+              {/* Configuration Section - Only show when config is active */}
+              {activeSection === 'config' && (
+                <Configuration />
+              )}
               
               {/* Uploader - Hidden for now */}
               {false && (
@@ -919,23 +927,25 @@ export default function Page(){
                 </div>
               )}
               
-              {/* Main Gallery */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                {media.length === 0 && !loading ? (
-                  <div className="text-center py-12">
-                    <div className="text-gray-400 mb-4">
-                      <MdPhoto className="w-16 h-16 mx-auto" />
+              {/* Main Gallery - Only show when NOT in config section */}
+              {activeSection !== 'config' && (
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                  {media.length === 0 && !loading ? (
+                    <div className="text-center py-12">
+                      <div className="text-gray-400 mb-4">
+                        <MdPhoto className="w-16 h-16 mx-auto" />
+                      </div>
+                      <h3 className="text-lg font-medium text-gray-900 mb-2">No media found</h3>
+                      <p className="text-gray-600">Upload some photos or videos to get started!</p>
                     </div>
-                    <h3 className="text-lg font-medium text-gray-900 mb-2">No media found</h3>
-                    <p className="text-gray-600">Upload some photos or videos to get started!</p>
-                  </div>
-                ) : (
-                  <Gallery photos={media} selected={selected} setSelected={setSelected} onVideoClick={handleVideoClick} />
-                )}
-              </div>
+                  ) : (
+                    <Gallery photos={media} selected={selected} setSelected={setSelected} onVideoClick={handleVideoClick} />
+                  )}
+                </div>
+              )}
               
-              {/* Infinite scroll loading indicator */}
-              {loadingMore && (
+              {/* Infinite scroll loading indicator - Only show when NOT in config section */}
+              {activeSection !== 'config' && loadingMore && (
                 <div className="flex justify-center mt-8 py-6">
                   <div className="flex items-center gap-3 text-gray-600">
                     <BiLoaderAlt className="w-6 h-6 animate-spin" />
@@ -944,15 +954,15 @@ export default function Page(){
                 </div>
               )}
               
-              {/* Show item count when there's content */}
-              {media.length > ITEMS_PER_PAGE && !loadingMore && (
+              {/* Show item count when there's content - Only show when NOT in config section */}
+              {activeSection !== 'config' && media.length > ITEMS_PER_PAGE && !loadingMore && (
                 <div className="text-center mt-6 py-3 text-sm text-gray-500">
                   Showing {media.length} of {totalCounts.photos + totalCounts.videos} items
                 </div>
               )}
               
-              {/* Debug: Manual load more button (remove this later) */}
-              {hasMore && (
+              {/* Debug: Manual load more button (remove this later) - Only show when NOT in config section */}
+              {activeSection !== 'config' && hasMore && (
                 <div className="text-center mt-4">
                   <button
                     onClick={() => loadMore()}
@@ -964,8 +974,8 @@ export default function Page(){
                 </div>
               )}
               
-              {/* No more items message */}
-              {!hasMore && media.length > 0 && !loadingMore && (
+              {/* No more items message - Only show when NOT in config section */}
+              {activeSection !== 'config' && !hasMore && media.length > 0 && !loadingMore && (
                 <div className="text-center mt-8 py-6 bg-gradient-to-r from-gray-50 to-gray-100 rounded-xl border border-gray-200">
                   <HiCheck className="w-8 h-8 text-green-500 mx-auto mb-2" />
                   <p className="text-gray-600 font-medium">You've reached the end!</p>
@@ -973,8 +983,8 @@ export default function Page(){
                 </div>
               )}
               
-              {/* No more items message */}
-              {!hasMore && media.length > 0 && (
+              {/* No more items message - Only show when NOT in config section */}
+              {activeSection !== 'config' && !hasMore && media.length > 0 && (
                 <div className="text-center mt-8 py-6 bg-gray-50 rounded-xl border border-gray-200">
                   <HiCheck className="w-8 h-8 text-green-500 mx-auto mb-2" />
                   <p className="text-gray-600 font-medium">You've reached the end!</p>
