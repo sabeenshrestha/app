@@ -100,10 +100,21 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
                         active?.id === a.id ? 'text-blue-600' : 'text-gray-400'
                       }`} />
                       <span className="flex-1 truncate font-medium text-sm">{a.title}</span>
+                      
+                      {/* Total count badge */}
+                      {(a.photoCount > 0 || a.videoCount > 0) && (
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                          active?.id === a.id 
+                            ? 'bg-blue-200 text-blue-800' 
+                            : 'bg-gray-100 text-gray-600'
+                        }`}>
+                          {a.photoCount + a.videoCount}
+                        </span>
+                      )}
                     </div>
                     
-                    {/* Media counts */}
-                    {(a.photoCount > 0 || a.videoCount > 0) && (
+                    {/* Detailed counts when active */}
+                    {active?.id === a.id && (a.photoCount > 0 || a.videoCount > 0) && (
                       <div className="flex items-center gap-2 mt-1.5 ml-6">
                         {a.photoCount > 0 && (
                           <span className="flex items-center gap-1 bg-green-100 text-green-700 px-2 py-0.5 rounded-full text-xs font-medium">
@@ -170,7 +181,7 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
                     <button 
                       key={tag.id} 
                       onClick={() => onSelectTag?.(tag.name)} 
-                      className={`w-full text-left px-3 py-2 rounded-lg transition-all duration-200 ${
+                      className={`w-full text-left px-3 py-2.5 rounded-lg transition-all duration-200 ${
                         activeTag === tag.name 
                           ? 'bg-gradient-to-r from-green-50 to-green-100 text-green-700 border border-green-200 shadow-sm' 
                           : 'text-gray-700 hover:bg-gray-50 hover:shadow-sm'
@@ -180,8 +191,37 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
                         <div className={`w-2 h-2 rounded-full flex-shrink-0 ${
                           activeTag === tag.name ? 'bg-green-500' : 'bg-gray-300'
                         }`} />
-                        <span className="truncate text-sm font-medium">{tag.name}</span>
+                        <span className="flex-1 truncate text-sm font-medium">{tag.name}</span>
+                        
+                        {/* Media count badge */}
+                        {tag.totalCount > 0 && (
+                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                            activeTag === tag.name 
+                              ? 'bg-green-200 text-green-800' 
+                              : 'bg-gray-100 text-gray-600'
+                          }`}>
+                            {tag.totalCount}
+                          </span>
+                        )}
                       </div>
+                      
+                      {/* Detailed counts when expanded/active */}
+                      {activeTag === tag.name && (tag.photoCount > 0 || tag.videoCount > 0) && (
+                        <div className="flex items-center gap-2 mt-1.5 ml-4">
+                          {tag.photoCount > 0 && (
+                            <span className="flex items-center gap-1 bg-green-200 text-green-700 px-2 py-0.5 rounded-full text-xs font-medium">
+                              <MdPhoto className="w-3 h-3" />
+                              {tag.photoCount}
+                            </span>
+                          )}
+                          {tag.videoCount > 0 && (
+                            <span className="flex items-center gap-1 bg-purple-200 text-purple-700 px-2 py-0.5 rounded-full text-xs font-medium">
+                              <MdMovie className="w-3 h-3" />
+                              {tag.videoCount}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </button>
                   ))}
                 </div>

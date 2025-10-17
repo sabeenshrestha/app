@@ -5,8 +5,28 @@ import { prisma } from '@/lib/db'
 export const dynamic = 'force-dynamic'
 
 export async function GET(){
-  const rows = await prisma.tag.findMany({ orderBy: { name: 'asc' } })
-  return NextResponse.json(rows)
+  const rows = await prisma.tag.findMany({ 
+    orderBy: { name: 'asc' },
+    include: {
+      _count: {
+        select: {
+          photos: true,
+          videos: true
+        }
+      }
+    }
+  })
+  
+  // Transform the data to include counts
+  const tagsWithCounts = rows.map(tag => ({
+    id: tag.id,
+    name: tag.name,
+    photoCount: tag._count.photos,
+    videoCount: tag._count.videos,
+    totalCount: tag._count.photos + tag._count.videos
+  }))
+  
+  return NextResponse.json(tagsWithCounts)
 }
 
 export async function POST(req: NextRequest) {
