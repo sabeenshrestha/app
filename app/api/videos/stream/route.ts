@@ -5,11 +5,15 @@ import { S3Client, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s
 export const dynamic = 'force-dynamic'
 
 const s3 = new S3Client({ 
-  region: process.env.S3_REGION || 'ap-southeast-2', 
+  region: process.env.AWS_REGION || process.env.S3_REGION || 'ap-southeast-2', 
   endpoint: process.env.S3_ENDPOINT || undefined, 
-  forcePathStyle: !!process.env.S3_ENDPOINT 
+  forcePathStyle: !!process.env.S3_ENDPOINT,
+  credentials: {
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || ''
+  }
 })
-const S3_BUCKET = process.env.S3_BUCKET as string
+const S3_BUCKET = process.env.S3_BUCKET_NAME || process.env.S3_BUCKET as string
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,14 +21,26 @@ export async function GET(request: NextRequest) {
     const key = searchParams.get('key')
     
     console.log('Video streaming request for key:', key)
+    console.log('S3 Configuration:', {
+      bucket: S3_BUCKET,
+      region: process.env.AWS_REGION || process.env.S3_REGION || 'ap-southeast-2',
+      endpoint: process.env.S3_ENDPOINT,
+      hasAccessKey: !!process.env.AWS_ACCESS_KEY_ID,
+      hasSecretKey: !!process.env.AWS_SECRET_ACCESS_KEY
+    })
     
     if (!key) {
       return new Response('Missing key parameter', { status: 400 })
     }
 
     if (!S3_BUCKET) {
-      console.error('Missing S3_BUCKET environment variable')
+      console.error('Missing S3_BUCKET_NAME environment variable')
       return new Response('S3 bucket not configured', { status: 500 })
+    }
+
+    if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) {
+      console.error('Missing AWS credentials')
+      return new Response('AWS credentials not configured', { status: 500 })
     }
 
     // Get range header for partial content requests
@@ -137,6 +153,22 @@ export async function GET(request: NextRequest) {
     }
   } catch (error) {
     console.error('Streaming error:', error)
+    
+    // Provide more specific error messages
+    if (error instanceof Error) {
+      console.error('Error details:', error.message)
+      
+      if (error.message.includes('NoSuchBucket')) {
+        return new Response(`S3 bucket "${S3_BUCKET}" not found`, { status: 404 })
+      } else if (error.message.includes('NoSuchKey')) {
+        return new Response('Video file not found in S3', { status: 404 })
+      } else if (error.message.includes('AccessDenied')) {
+        return new Response('Access denied to S3 bucket', { status: 403 })
+      } else if (error.message.includes('InvalidAccessKeyId')) {
+        return new Response('Invalid AWS credentials', { status: 403 })
+      }
+    }
+    
     return new Response('Internal server error', { status: 500 })
   }
 }

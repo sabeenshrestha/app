@@ -9,7 +9,7 @@ const s3 = new S3Client({
   endpoint: process.env.S3_ENDPOINT || undefined, 
   forcePathStyle: !!process.env.S3_ENDPOINT 
 })
-const S3_BUCKET = process.env.S3_BUCKET as string
+const S3_BUCKET = process.env.S3_BUCKET_NAME || process.env.S3_BUCKET as string
 
 export async function GET(req: NextRequest) {
   try {
