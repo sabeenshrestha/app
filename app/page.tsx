@@ -425,10 +425,12 @@ export default function Page(){
               />
             </div>
             
-            {/* Uploader */}
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-              <Uploader onUpload={onUpload} />
-            </div>
+            {/* Uploader - Hidden for now */}
+            {false && (
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+                <Uploader onUpload={onUpload} />
+              </div>
+            )}
             
             {/* Main Gallery */}
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
