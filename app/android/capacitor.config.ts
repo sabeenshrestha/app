@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
     // For development, you can uncomment the line below and set your computer's IP
-    url: 'http://192.168.100.146:3000'
+    url: 'https://photo.prod.sabeenshrestha.info'
   },
   android: {
     allowMixedContent: true,

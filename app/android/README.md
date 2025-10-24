@@ -140,7 +140,11 @@ The app includes permissions for:
   - Landscape videos → Auto-rotate to landscape mode
   - Portrait videos → Stay in portrait mode
 - **Manual Rotation**: Dedicated rotate button (🔄) to manually toggle orientation
-- **Cast Button**: Dedicated cast button for future Chromecast/AirPlay integration
+- **Enhanced Cast Support**: 
+  - **Prominent Cast Button**: Always-visible floating cast button during video playback
+  - **Multiple Cast Options**: Supports Chromecast, AirPlay, and Android native sharing
+  - **Visual Feedback**: Animated cast button with connection status indicators
+  - **Smart Detection**: Automatically detects available cast devices
 - **Touch Controls**: 
   - Single tap to show/hide controls
   - Double tap to toggle fullscreen
@@ -181,7 +185,8 @@ The app includes permissions for:
 2. **Touch Interactions**
    - Single tap video → Controls should show/hide
    - Double tap video → Should toggle fullscreen
-   - Tap cast button → Should show "coming soon" message
+   - Tap floating cast button (📺) → Should show cast options or device selector
+   - Tap cast button in controls → Should initiate cast process
    - Tap rotate button (🔄) → Should toggle between portrait/landscape
 
 3. **Auto-Rotation Testing**
@@ -189,17 +194,25 @@ The app includes permissions for:
    - Open portrait video → Should stay in portrait
    - Close video → Should reset to portrait orientation
 
-4. **Control Behavior**
+4. **Cast Functionality Testing**
+   - **Floating Cast Button**: Should appear in top-left during video playback
+   - **Button Animation**: Should pulse with blue glow when cast devices available
+   - **Cast Options**: Tap should show Chromecast, AirPlay, or share options
+   - **Device Detection**: Button should change appearance based on available devices
+   - **Android Share**: Should open native Android share sheet for casting
+
+5. **Control Behavior**
    - Play/pause button functionality
    - Controls auto-hide after 3 seconds during playback
    - Controls stay visible when video is paused
+   - Cast button remains visible even when controls hide
 
-4. **Navigation**
+6. **Navigation**
    - Exit button (X) should close video and return to gallery
    - Android back button should exit fullscreen or close video
    - Navigation between videos should work (if multiple videos)
 
-5. **Device-Specific Testing**
+7. **Device-Specific Testing**
    - Test on both portrait and landscape orientations
    - Verify behavior on different screen sizes
    - Check performance with various video formats
