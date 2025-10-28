@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { S3Client, ListObjectsV2Command } from '@aws-sdk/client-s3'
+import { S3Client, ListObjectsV2Command, HeadObjectCommand } from '@aws-sdk/client-s3'
 
 // Force dynamic rendering for this route
 export const dynamic = 'force-dynamic'
@@ -15,6 +15,25 @@ const s3Client = new S3Client({
 })
 
 const BUCKET_NAME = process.env.S3_BUCKET_NAME || ''
+
+function getExpectedThumbnailKey(videoKey: string): string {
+  // Generate expected thumbnail key: video.mp4 -> video_thumb.jpg
+  return videoKey.replace(/\.(mp4|avi|mov|wmv|flv|webm|mkv|m4v|3gp|ogv)$/i, '_thumb.jpg')
+}
+
+async function checkThumbnailExists(thumbnailKey: string): Promise<boolean> {
+  try {
+    const headCommand = new HeadObjectCommand({
+      Bucket: BUCKET_NAME,
+      Key: thumbnailKey
+    })
+    await s3Client.send(headCommand)
+    return true
+  } catch (error) {
+    // If we get an error, the thumbnail doesn't exist
+    return false
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -36,6 +55,7 @@ export async function POST(req: NextRequest) {
     }
 
     let imported = 0
+    let thumbnailsFound = 0
     let continuationToken: string | undefined
 
     console.log('Starting video import from S3...')
@@ -105,6 +125,18 @@ export async function POST(req: NextRequest) {
             continue
           }
 
+          // Check if thumbnail exists in S3
+          const expectedThumbnailKey = getExpectedThumbnailKey(obj.Key)
+          const thumbnailExists = await checkThumbnailExists(expectedThumbnailKey)
+          const keyThumb = thumbnailExists ? expectedThumbnailKey : null
+          
+          if (thumbnailExists) {
+            thumbnailsFound++
+            console.log(`🖼️  Found existing thumbnail: ${expectedThumbnailKey}`)
+          } else {
+            console.log(`📷 No thumbnail found for: ${obj.Key}`)
+          }
+
           // Extract folder name from S3 key for album creation
           let albumId: number | null = null
           const keyParts = obj.Key.split('/')
@@ -136,7 +168,7 @@ export async function POST(req: NextRequest) {
           const newVideo = await prisma.video.create({
             data: {
               keyOriginal: obj.Key,
-              keyThumb: null, // Will be updated when thumbnails are generated
+              keyThumb: keyThumb, // Use existing thumbnail if found
               keyPreview: null, // Will be updated when preview is generated
               width: null, // Will be updated when video is processed
               height: null, // Will be updated when video is processed
@@ -158,7 +190,7 @@ export async function POST(req: NextRequest) {
           }
 
           imported++
-          console.log(`Imported video: ${obj.Key}`)
+          console.log(`Imported video: ${obj.Key}${keyThumb ? ' (with thumbnail)' : ' (no thumbnail)'}`)
         } catch (error) {
           console.error(`Error importing video ${obj.Key}:`, error)
           // Continue with next video instead of failing completely
@@ -168,12 +200,13 @@ export async function POST(req: NextRequest) {
       continuationToken = listResponse.NextContinuationToken
     } while (continuationToken)
 
-    console.log(`Video import completed. Imported ${imported} new videos.`)
+    console.log(`Video import completed. Imported ${imported} new videos (${thumbnailsFound} with existing thumbnails).`)
 
     return NextResponse.json({
       success: true,
       imported,
-      message: `Successfully imported ${imported} new videos from S3`
+      thumbnailsFound,
+      message: `Successfully imported ${imported} new videos from S3${thumbnailsFound > 0 ? `, ${thumbnailsFound} with existing thumbnails` : ''}`
     })
   } catch (error) {
     console.error('Video import error:', error)

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { HiPhotograph, HiVideoCamera, HiViewGrid, HiRefresh, HiCheck, HiCog, HiCollection, HiPlus, HiTag } from 'react-icons/hi'
 import { BiLoaderAlt } from 'react-icons/bi'
 import { MdPhoto, MdMovie, MdGridView } from 'react-icons/md'
@@ -7,7 +7,7 @@ import AlbumSidebar from '@/components/AlbumSidebar'
 import Toolbar from '@/components/Toolbar'
 import Uploader from '@/components/Uploader'
 import Gallery from '@/components/Gallery'
-import VideoPlayer from '@/components/VideoPlayer'
+import MediaViewer from '../components/MediaViewer'
 import TagModal from '@/components/TagModal'
 import UntagModal from '@/components/UntagModal'
 import TagManagement from '@/components/TagManagement'
@@ -26,11 +26,11 @@ export default function Page(){
   const [activeAlbum, setActiveAlbum] = useState<any | null>(null)
   const [filterTag, setFilterTag] = useState('')
   const [activeTag, setActiveTag] = useState<string | null>(null)
-  const [mediaType, setMediaType] = useState<'photos' | 'videos' | 'all'>('all')
+  const [mediaType, setMediaType] = useState<'photos' | 'videos'>('photos')
   
-  // Video player state
-  const [currentVideo, setCurrentVideo] = useState<any | null>(null)
-  const [isVideoPlayerOpen, setIsVideoPlayerOpen] = useState(false)
+  // Media viewer state (replaces video player state)
+  const [currentMedia, setCurrentMedia] = useState<any | null>(null)
+  const [isMediaViewerOpen, setIsMediaViewerOpen] = useState(false)
   
   // Tag modal state
   const [isTagModalOpen, setIsTagModalOpen] = useState(false)
@@ -79,30 +79,39 @@ export default function Page(){
       
       // Load actual data based on selected media type with pagination
       let hasMorePhotos = false
-      if (mediaType === 'photos' || mediaType === 'all') {
-        const photoUrl = '/api/photos' + (filterTag || activeTag || activeAlbum?.id ? `?${new URLSearchParams({
+      if (mediaType === 'photos') {
+        const photoParams = new URLSearchParams({
+          limit: String(ITEMS_PER_PAGE),
+          offset: String(offset),
           ...(filterTag && { tag: filterTag }),
           ...(activeTag && { tag: activeTag }),
           ...(activeAlbum?.id && { album_id: String(activeAlbum.id) })
-        })}` : '')
+        })
+        
+        const photoUrl = '/api/photos?' + photoParams.toString()
+        console.log('Fetching photos from:', photoUrl)
         
         const photoResponse = await fetch(photoUrl)
         if (photoResponse.ok) {
           const photos = await photoResponse.json()
-          const newPhotos = photos.slice(offset, offset + ITEMS_PER_PAGE).map((p: any) => ({ ...p, type: 'photo' }))
+          const newPhotos = photos.map((p: any) => ({ ...p, type: 'photo' }))
           allMedia = [...allMedia, ...newPhotos]
-          hasMorePhotos = newPhotos.length === ITEMS_PER_PAGE && offset + ITEMS_PER_PAGE < photos.length
+          hasMorePhotos = photos.length === ITEMS_PER_PAGE // If we got the full page, there might be more
+          console.log('Loaded photos:', newPhotos.length, 'hasMore:', hasMorePhotos)
+        } else {
+          console.error('Failed to fetch photos:', photoResponse.status)
         }
       }
       
       let hasMoreVideos = false
-      if (mediaType === 'videos' || mediaType === 'all') {
+      if (mediaType === 'videos') {
         const videoUrl = '/api/videos?' + new URLSearchParams({
           ...(filterTag && { tag: filterTag }),
           ...(activeTag && { tag: activeTag }),
           ...(activeAlbum?.id && { album_id: String(activeAlbum.id) }),
           limit: String(ITEMS_PER_PAGE),
-          offset: String(offset)
+          offset: String(offset),
+          includeStreamUrls: 'false'  // Don't include streaming URLs for listing
         })
         
         const videoResponse = await fetch(videoUrl)
@@ -119,9 +128,6 @@ export default function Page(){
         setHasMore(hasMorePhotos)
       } else if (mediaType === 'videos') {
         setHasMore(hasMoreVideos)
-      } else {
-        // For 'all' mode, we have more if either photos or videos have more
-        setHasMore(hasMorePhotos || hasMoreVideos)
       }
       
       // Sort by creation date
@@ -305,30 +311,27 @@ export default function Page(){
     }
   }
 
-  // Video player functions
-  const handleVideoClick = (video: any) => {
-    console.log('handleVideoClick called with:', video) // Debug log
-    setCurrentVideo(video)
-    setIsVideoPlayerOpen(true)
+  // Media viewer functions (replaces video player functions)
+  const handleMediaClick = (mediaItem: any) => {
+    console.log('Media clicked:', { 
+      id: mediaItem.id, 
+      type: mediaItem.type,
+      filterTag, 
+      activeTag, 
+      activeAlbum: activeAlbum?.name || activeAlbum?.id,
+      mediaType
+    })
+    setCurrentMedia(mediaItem)
+    setIsMediaViewerOpen(true)
   }
 
-  const handleVideoPlayerClose = () => {
-    setIsVideoPlayerOpen(false)
-    setCurrentVideo(null)
+  const handleMediaViewerClose = () => {
+    setIsMediaViewerOpen(false)
+    setCurrentMedia(null)
   }
 
-  const handlePreviousVideo = () => {
-    const currentIndex = videos.findIndex(v => v.id === currentVideo?.id)
-    if (currentIndex > 0) {
-      setCurrentVideo(videos[currentIndex - 1])
-    }
-  }
-
-  const handleNextVideo = () => {
-    const currentIndex = videos.findIndex(v => v.id === currentVideo?.id)
-    if (currentIndex < videos.length - 1) {
-      setCurrentVideo(videos[currentIndex + 1])
-    }
+  const handleMediaChange = (mediaItem: any) => {
+    setCurrentMedia(mediaItem)
   }
 
   // Tag functions
@@ -484,17 +487,6 @@ export default function Page(){
             {!showTagManagement && activeSection !== 'config' && (
               <div className="flex items-center gap-2 bg-gray-100 rounded-lg p-1">
                 <button 
-                  onClick={() => setMediaType('all')}
-                  className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
-                    mediaType === 'all' 
-                      ? 'bg-white shadow text-blue-600 font-medium' 
-                      : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  <MdGridView className="w-4 h-4" />
-                  All ({totalCounts.photos + totalCounts.videos})
-                </button>
-                <button 
                   onClick={() => setMediaType('photos')}
                   className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
                     mediaType === 'photos' 
@@ -562,78 +554,26 @@ export default function Page(){
                 </div>
               )}
 
-              {/* Albums Section - Only show when albums is active */}
-              {activeSection === 'albums' && (
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                  {/* Header */}
-                  <div className="px-6 py-4 bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-100">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 bg-blue-100 rounded-lg">
-                        <HiCollection className="w-6 h-6 text-blue-600" />
-                      </div>
-                      <div>
-                        <h3 className="text-lg font-semibold text-gray-900">Albums</h3>
-                        <p className="text-sm text-gray-600">
-                          Organize your media into collections
-                        </p>
-                      </div>
+              {/* Albums Section - Always show albums as the main content */}
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                {/* Header */}
+                <div className="px-6 py-4 bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-100">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 bg-blue-100 rounded-lg">
+                      <HiCollection className="w-6 h-6 text-blue-600" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-semibold text-gray-900">Albums</h3>
+                      <p className="text-sm text-gray-600">
+                        Browse your media collections
+                      </p>
                     </div>
                   </div>
-                  
-                  {/* Content */}
-                  <div className="p-6">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                      {/* All Media Card */}
-                      <div
-                        onClick={() => handleSelectAlbum(null)}
-                        className={`group cursor-pointer rounded-xl border-2 transition-all duration-300 transform hover:scale-105 ${
-                          !activeAlbum 
-                            ? 'border-blue-500 bg-gradient-to-br from-blue-50 to-blue-100 shadow-lg ring-2 ring-blue-200' 
-                            : 'border-gray-200 bg-white hover:border-blue-300 hover:shadow-lg'
-                        }`}
-                      >
-                        <div className="p-5">
-                          {/* Icon and Title */}
-                          <div className="flex items-center gap-3 mb-4">
-                            <div className={`p-3 rounded-xl transition-all duration-300 ${
-                              !activeAlbum 
-                                ? 'bg-blue-600 shadow-lg' 
-                                : 'bg-gray-100 group-hover:bg-blue-100'
-                            }`}>
-                              <HiViewGrid className={`w-6 h-6 transition-colors ${
-                                !activeAlbum ? 'text-white' : 'text-gray-600 group-hover:text-blue-600'
-                              }`} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <h4 className={`font-semibold text-base transition-colors ${
-                                !activeAlbum ? 'text-blue-900' : 'text-gray-900 group-hover:text-blue-700'
-                              }`}>
-                                All Media
-                              </h4>
-                            </div>
-                          </div>
-                          
-                          {/* Stats */}
-                          <div className="space-y-2">
-                            <div className={`text-2xl font-bold transition-colors ${
-                              !activeAlbum ? 'text-blue-800' : 'text-gray-800'
-                            }`}>
-                              {totalCounts.photos + totalCounts.videos}
-                            </div>
-                            <div className="flex items-center gap-4 text-sm">
-                              <div className="flex items-center gap-1">
-                                <HiPhotograph className="w-4 h-4 text-green-500" />
-                                <span className="text-gray-600 font-medium">{totalCounts.photos}</span>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <HiVideoCamera className="w-4 h-4 text-purple-500" />
-                                <span className="text-gray-600 font-medium">{totalCounts.videos}</span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
+                </div>
+                
+                {/* Content */}
+                <div className="p-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
                       {/* Album Cards */}
                       {albums
                         .filter(album => {
@@ -736,6 +676,59 @@ export default function Page(){
                       </div>
                     )}
                   </div>
+                </div>
+
+              {/* Individual Media Gallery - Show media files */}
+              {activeSection !== 'config' && (
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                  <div className="mb-4">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-2">
+                      {activeAlbum ? `${activeAlbum.title} - ` : ''}{mediaType === 'photos' ? 'Photos' : 'Videos'}
+                    </h3>
+                    <p className="text-sm text-gray-600">
+                      {activeAlbum ? `Media from ${activeAlbum.title} album` : `All ${mediaType} in your collection`}
+                    </p>
+                  </div>
+                  
+                  {media.length === 0 && !loading ? (
+                    <div className="text-center py-12">
+                      <div className="text-gray-400 mb-4">
+                        <MdPhoto className="w-16 h-16 mx-auto" />
+                      </div>
+                      <h3 className="text-lg font-medium text-gray-900 mb-2">No media found</h3>
+                      <p className="text-gray-600">
+                        {activeAlbum ? `No ${mediaType} in this album.` : `Upload some ${mediaType} to get started!`}
+                      </p>
+                    </div>
+                  ) : (
+                    <Gallery photos={media} selected={selected} setSelected={setSelected} onVideoClick={handleMediaClick} />
+                  )}
+                </div>
+              )}
+
+              {/* Infinite scroll loading indicator */}
+              {activeSection !== 'config' && loadingMore && (
+                <div className="flex justify-center mt-8 py-6">
+                  <div className="flex items-center gap-3 text-gray-600">
+                    <BiLoaderAlt className="w-6 h-6 animate-spin" />
+                    <span className="font-medium">Loading more {mediaType}...</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Show item count when there's content */}
+              {activeSection !== 'config' && media.length > ITEMS_PER_PAGE && !loadingMore && (
+                <div className="text-center mt-6 py-3 text-sm text-gray-500">
+                  Showing {media.length} {mediaType}
+                </div>
+              )}
+
+              {/* No more items message */}
+              {activeSection !== 'config' && !hasMore && media.length > 0 && !loadingMore && (
+                <div className="text-center mt-8 py-6 bg-gradient-to-r from-gray-50 to-gray-100 rounded-xl border border-gray-200">
+                  <HiCheck className="w-8 h-8 text-green-500 mx-auto mb-2" />
+                  <p className="text-gray-600 font-medium">You've reached the end!</p>
+                  <p className="text-gray-500 text-sm">Showing all {media.length} {mediaType}.</p>
                 </div>
               )}
 
@@ -919,91 +912,21 @@ export default function Page(){
               {activeSection === 'config' && (
                 <Configuration />
               )}
-              
-              {/* Uploader - Hidden for now */}
-              {false && (
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-                  <Uploader onUpload={onUpload} />
-                </div>
-              )}
-              
-              {/* Main Gallery - Only show when NOT in config section */}
-              {activeSection !== 'config' && (
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                  {media.length === 0 && !loading ? (
-                    <div className="text-center py-12">
-                      <div className="text-gray-400 mb-4">
-                        <MdPhoto className="w-16 h-16 mx-auto" />
-                      </div>
-                      <h3 className="text-lg font-medium text-gray-900 mb-2">No media found</h3>
-                      <p className="text-gray-600">Upload some photos or videos to get started!</p>
-                    </div>
-                  ) : (
-                    <Gallery photos={media} selected={selected} setSelected={setSelected} onVideoClick={handleVideoClick} />
-                  )}
-                </div>
-              )}
-              
-              {/* Infinite scroll loading indicator - Only show when NOT in config section */}
-              {activeSection !== 'config' && loadingMore && (
-                <div className="flex justify-center mt-8 py-6">
-                  <div className="flex items-center gap-3 text-gray-600">
-                    <BiLoaderAlt className="w-6 h-6 animate-spin" />
-                    <span className="font-medium">Loading more content...</span>
-                  </div>
-                </div>
-              )}
-              
-              {/* Show item count when there's content - Only show when NOT in config section */}
-              {activeSection !== 'config' && media.length > ITEMS_PER_PAGE && !loadingMore && (
-                <div className="text-center mt-6 py-3 text-sm text-gray-500">
-                  Showing {media.length} of {totalCounts.photos + totalCounts.videos} items
-                </div>
-              )}
-              
-              {/* Debug: Manual load more button (remove this later) - Only show when NOT in config section */}
-              {activeSection !== 'config' && hasMore && (
-                <div className="text-center mt-4">
-                  <button
-                    onClick={() => loadMore()}
-                    disabled={loadingMore}
-                    className="px-4 py-2 bg-gray-200 text-gray-700 rounded text-sm hover:bg-gray-300 disabled:opacity-50"
-                  >
-                    Debug: Manual Load More
-                  </button>
-                </div>
-              )}
-              
-              {/* No more items message - Only show when NOT in config section */}
-              {activeSection !== 'config' && !hasMore && media.length > 0 && !loadingMore && (
-                <div className="text-center mt-8 py-6 bg-gradient-to-r from-gray-50 to-gray-100 rounded-xl border border-gray-200">
-                  <HiCheck className="w-8 h-8 text-green-500 mx-auto mb-2" />
-                  <p className="text-gray-600 font-medium">You've reached the end!</p>
-                  <p className="text-gray-500 text-sm">Showing all {media.length} items.</p>
-                </div>
-              )}
-              
-              {/* No more items message - Only show when NOT in config section */}
-              {activeSection !== 'config' && !hasMore && media.length > 0 && (
-                <div className="text-center mt-8 py-6 bg-gray-50 rounded-xl border border-gray-200">
-                  <HiCheck className="w-8 h-8 text-green-500 mx-auto mb-2" />
-                  <p className="text-gray-600 font-medium">You've reached the end!</p>
-                  <p className="text-gray-500 text-sm">Showing all {media.length} items.</p>
-                </div>
-              )}
             </div>
           )}
         </div>
       </div>
       
-      {/* Video Player */}
-      <VideoPlayer
-        video={currentVideo}
-        videos={videos}
-        isOpen={isVideoPlayerOpen}
-        onClose={handleVideoPlayerClose}
-        onPrevious={handlePreviousVideo}
-        onNext={handleNextVideo}
+      {/* Media Viewer */}
+      <MediaViewer
+        currentMedia={currentMedia}
+        isOpen={isMediaViewerOpen}
+        onClose={handleMediaViewerClose}
+        onMediaChange={handleMediaChange}
+        filterTag={filterTag}
+        activeTag={activeTag || undefined}
+        activeAlbum={activeAlbum}
+        mediaType={mediaType}
       />
       
       {/* Tag Modal */}

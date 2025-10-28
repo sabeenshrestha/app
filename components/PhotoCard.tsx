@@ -98,9 +98,13 @@ export default function PhotoCard({ photo, selected, setSelected, onVideoClick, 
     
     e.preventDefault()
     e.stopPropagation()
-    console.log('Video clicked:', photo) // Debug log
-    if (isVideo && onVideoClick) {
-      onVideoClick(photo)
+    console.log('Media clicked:', photo) // Debug log - renamed for both photos and videos
+    console.log('onVideoClick function:', onVideoClick) // Debug: check if function exists
+    if (onVideoClick) {
+      console.log('Calling onVideoClick with photo:', photo) // Debug: confirm function call
+      onVideoClick(photo) // This now handles both photos and videos
+    } else {
+      console.error('onVideoClick function is missing!') // Debug: error if missing
     }
   }
 
@@ -135,12 +139,13 @@ export default function PhotoCard({ photo, selected, setSelected, onVideoClick, 
               </div>
             ) : (
               <div className="relative w-full h-48">
-                <video
-                  ref={videoRef}
+                {/* Use thumbnail image instead of video preview to avoid downloading video data */}
+                <img
                   className="w-full h-48 object-cover rounded-lg"
-                  src={photo.urls.original}
-                  preload="metadata"
-                  muted
+                  src={photo.urls.thumb || photo.urls.preview || ''}
+                  alt="Video thumbnail"
+                  onLoad={() => setVideoLoaded(true)}
+                  onError={() => setImageError(true)}
                   style={{ opacity: videoLoaded ? 1 : 0 }}
                 />
                 {!videoLoaded && (
@@ -148,6 +153,12 @@ export default function PhotoCard({ photo, selected, setSelected, onVideoClick, 
                     <AiOutlineLoading3Quarters className="text-3xl text-gray-500 animate-spin" />
                   </div>
                 )}
+                {/* Play button overlay to indicate it's a video */}
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="bg-black/50 rounded-full p-3">
+                    <FaPlay className="text-white text-xl ml-1" />
+                  </div>
+                </div>
               </div>
             )
           ) : (
@@ -175,11 +186,11 @@ export default function PhotoCard({ photo, selected, setSelected, onVideoClick, 
           )}
         </div>
       ) : (
-        <div className="aspect-square w-full">
+        <div className="aspect-square w-full cursor-pointer" onClick={handleVideoClick} onMouseDown={handleMouseDown}>
           <img
-            src={photo.urls?.sm || photo.urls?.thumb}
-            srcSet={photo.urls ? `${photo.urls.thumb} 256w, ${photo.urls.sm} 720w, ${photo.urls.md} 1280w, ${photo.urls.lg} 2048w` : ''}
-            sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, (max-width: 1280px) 20vw, 16vw"
+            src={photo.urls?.thumb || photo.urls?.sm}
+            srcSet={photo.urls?.thumb ? `${photo.urls.thumb} 320w` : (photo.urls ? `${photo.urls.thumb} 256w, ${photo.urls.sm} 720w` : '')}
+            sizes="320px"
             alt=""
             className="w-full h-full object-cover"
           />

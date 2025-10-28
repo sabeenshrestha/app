@@ -8,20 +8,29 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url)
-    const tag = searchParams.get('tag') ?? undefined
-    const albumId = searchParams.get('album_id') ? Number(searchParams.get('album_id')) : undefined
-    const limit = Math.min(Number(searchParams.get('limit')) || 50, 200) // Default to 50, max 200
-    const offset = Number(searchParams.get('offset')) || 0
-
+    const albumId = searchParams.get('albumId')
+    const tag = searchParams.get('tag')
+    const includeStreamUrls = searchParams.get('includeStreamUrls') !== 'false'  // Default to true for backward compatibility
+    
     const where: any = {}
-    if (tag) where.tags = { some: { tag: { name: { equals: tag } } } }
-    if (albumId) where.albums = { some: { albumId } }
-
-    const rows = await prisma.video.findMany({ 
-      where, 
-      orderBy: { createdAt: 'desc' }, 
-      take: limit,
-      skip: offset,
+    
+    if (albumId) {
+      where.albums = {
+        some: { albumId: parseInt(albumId) }
+      }
+    }
+    
+    if (tag) {
+      where.tags = {
+        some: {
+          tag: { name: tag }
+        }
+      }
+    }
+    
+    const rows = await prisma.video.findMany({
+      where,
+      orderBy: { takenAt: 'desc' },
       include: { 
         tags: { include: { tag: true } }, 
         albums: { include: { album: true } } 
@@ -32,7 +41,8 @@ export async function GET(req: NextRequest) {
       id: v.id,
       type: 'video',
       urls: {
-        original: `/api/videos/stream?key=${encodeURIComponent(v.keyOriginal)}`,
+        // Only include streaming URL when explicitly requested (for video playback)
+        ...(includeStreamUrls && { original: `/api/videos/stream?key=${encodeURIComponent(v.keyOriginal)}` }),
         thumb: v.keyThumb ? (s3PublicUrl(v.keyThumb) || `/api/videos/url?key=${encodeURIComponent(v.keyThumb)}`) : null,
         preview: v.keyPreview ? (s3PublicUrl(v.keyPreview) || `/api/videos/url?key=${encodeURIComponent(v.keyPreview)}`) : null,
       },

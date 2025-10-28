@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 import { config } from 'dotenv'
-import { S3Client, ListObjectsV2Command } from '@aws-sdk/client-s3'
+import { S3Client, ListObjectsV2Command, HeadObjectCommand } from '@aws-sdk/client-s3'
 import { PrismaClient } from '@prisma/client'
 import path from 'path'
 
@@ -43,6 +43,24 @@ function generateVariantKeys(originalKey: string): {
     keySm: `${baseName}.sm.jpg`,
     keyMd: `${baseName}.md.jpg`,
     keyLg: `${baseName}.lg.jpg`
+  }
+}
+
+function getExpectedThumbnailKey(photoKey: string): string {
+  // Generate expected new-style thumbnail key: photo.jpg -> photo_thumb.jpg
+  return photoKey.replace(/\.(jpg|jpeg|png|webp|tiff|bmp)$/i, '_thumb.jpg')
+}
+
+async function checkThumbnailExists(thumbnailKey: string): Promise<boolean> {
+  try {
+    const headCommand = new HeadObjectCommand({
+      Bucket: S3_BUCKET,
+      Key: thumbnailKey
+    })
+    await s3.send(headCommand)
+    return true
+  } catch (error) {
+    return false
   }
 }
 
@@ -111,6 +129,17 @@ async function populateFromS3() {
         const { albumTitle, takenAt } = extractMetadataFromKey(originalKey)
         const variantKeys = generateVariantKeys(originalKey)
         
+        // Check if new-style thumbnail exists in S3
+        const expectedThumbnailKey = getExpectedThumbnailKey(originalKey)
+        const newStyleThumbnailExists = await checkThumbnailExists(expectedThumbnailKey)
+        
+        // Use new-style thumbnail if it exists, otherwise use the old-style variant
+        const thumbnailKey = newStyleThumbnailExists ? expectedThumbnailKey : variantKeys.keyThumb
+        
+        if (newStyleThumbnailExists) {
+          console.log(`🖼️  Found new-style thumbnail: ${expectedThumbnailKey}`)
+        }
+        
         // Create or find album if albumTitle exists
         let album: { id: number } | undefined
         if (albumTitle) {
@@ -125,7 +154,7 @@ async function populateFromS3() {
         const photo = await prisma.photo.create({
           data: {
             keyOriginal: variantKeys.keyOriginal,
-            keyThumb: variantKeys.keyThumb,
+            keyThumb: thumbnailKey, // Use new-style if available
             keySm: variantKeys.keySm,
             keyMd: variantKeys.keyMd,
             keyLg: variantKeys.keyLg,

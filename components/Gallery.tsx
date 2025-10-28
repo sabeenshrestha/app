@@ -6,7 +6,7 @@ export default function Gallery({ photos, selected, setSelected, onVideoClick }:
   photos:any[]; 
   selected:Set<number>; 
   setSelected:(s:Set<number>)=>void;
-  onVideoClick?: (photo: any) => void;
+  onVideoClick?: (media: any) => void; // Renamed to handle both photos and videos
 }){
   const [isSelecting, setIsSelecting] = useState(false)
   const [recentlySelected, setRecentlySelected] = useState(false)

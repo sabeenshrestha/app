@@ -25,6 +25,32 @@ export async function putObject(key: string, body: Buffer, contentType: string) 
   await s3.send(new PutObjectCommand({ Bucket: S3_BUCKET, Key: key, Body: body, ContentType: contentType, ACL: S3_PUBLIC ? 'public-read' : undefined }))
 }
 
+export async function getObject(key: string): Promise<Buffer | null> {
+  try {
+    const response = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }))
+    if (response.Body) {
+      const chunks: Uint8Array[] = []
+      const stream = response.Body as any
+      
+      if (stream.transformToByteArray) {
+        // AWS SDK v3 style
+        const byteArray = await stream.transformToByteArray()
+        return Buffer.from(byteArray)
+      } else {
+        // Stream style
+        for await (const chunk of stream) {
+          chunks.push(chunk)
+        }
+        return Buffer.concat(chunks)
+      }
+    }
+    return null
+  } catch (error) {
+    console.error('Error getting object from S3:', error)
+    return null
+  }
+}
+
 export async function deleteObject(key: string) {
   await s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }))
 }

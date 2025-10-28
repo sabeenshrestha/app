@@ -13,14 +13,23 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const tag = searchParams.get('tag') ?? undefined
   const albumId = searchParams.get('album_id') ? Number(searchParams.get('album_id')) : undefined
+  const limit = Number(searchParams.get('limit')) || 200
+  const offset = Number(searchParams.get('offset')) || 0
 
   const where: any = {}
   if (tag) where.tags = { some: { tag: { name: { equals: tag } } } }
   if (albumId) where.albums = { some: { albumId } }
 
-  const rows = await prisma.photo.findMany({ where, orderBy: { createdAt: 'desc' }, take: 200, include: { tags: { include: { tag: true } }, albums: { include: { album: true } } } })
+  const rows = await prisma.photo.findMany({ 
+    where, 
+    orderBy: { createdAt: 'desc' }, 
+    take: limit,
+    skip: offset,
+    include: { tags: { include: { tag: true } }, albums: { include: { album: true } } } 
+  })
   return NextResponse.json(rows.map(p => ({
     id: p.id,
+    type: 'photo',
     urls: {
       thumb: s3PublicUrl(p.keyThumb) || `/api/photos/url?key=${encodeURIComponent(p.keyThumb)}`,
       sm:    s3PublicUrl(p.keySm)    || `/api/photos/url?key=${encodeURIComponent(p.keySm)}`,
@@ -29,6 +38,7 @@ export async function GET(req: NextRequest) {
       original: s3PublicUrl(p.keyOriginal) || `/api/photos/url?key=${encodeURIComponent(p.keyOriginal)}`
     },
     width: p.width, height: p.height, lat: p.lat, lng: p.lng, taken_at: p.takenAt,
+    createdAt: p.createdAt,
     tags: p.tags.map(t => ({ id: t.tagId, name: t.tag.name })),
     albums: p.albums.map(a => ({ id: a.albumId, title: a.album.title, description: a.album.description }))
   })))

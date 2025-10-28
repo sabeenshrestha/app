@@ -24,6 +24,25 @@ function isVideoFile(key: string): boolean {
   return ['.mp4', '.mov', '.avi', '.mkv', '.webm'].includes(ext)
 }
 
+function getExpectedThumbnailKey(videoKey: string): string {
+  // Generate expected thumbnail key: video.mp4 -> video_thumb.jpg
+  return videoKey.replace(/\.(mp4|mov|avi|mkv|webm)$/i, '_thumb.jpg')
+}
+
+async function checkThumbnailExists(thumbnailKey: string): Promise<boolean> {
+  try {
+    const headCommand = new HeadObjectCommand({
+      Bucket: S3_BUCKET,
+      Key: thumbnailKey
+    })
+    await s3.send(headCommand)
+    return true
+  } catch (error) {
+    // If we get an error, the thumbnail doesn't exist
+    return false
+  }
+}
+
 function extractVideoMetadata(key: string, fileSize?: number): {
   albumTitle?: string
   takenAt?: Date
@@ -144,6 +163,17 @@ async function populateVideosFromS3() {
           // Get detailed file size if not available
           const actualFileSize = fileSize || videoFile.size || await getVideoFileSize(videoFile.key)
           
+          // Check if thumbnail exists in S3
+          const expectedThumbnailKey = getExpectedThumbnailKey(videoFile.key)
+          const thumbnailExists = await checkThumbnailExists(expectedThumbnailKey)
+          const keyThumb = thumbnailExists ? expectedThumbnailKey : null
+          
+          if (thumbnailExists) {
+            console.log(`🖼️  Found existing thumbnail: ${expectedThumbnailKey}`)
+          } else {
+            console.log(`📷 No thumbnail found for: ${videoFile.key} (expected: ${expectedThumbnailKey})`)
+          }
+          
           // Create or find album if albumTitle exists
           let album: { id: number } | undefined
           if (albumTitle) {
@@ -158,7 +188,7 @@ async function populateVideosFromS3() {
           const video = await prisma.video.create({
             data: {
               keyOriginal: videoFile.key,
-              keyThumb: null, // We'll generate thumbnails later if needed
+              keyThumb: keyThumb, // Use existing thumbnail if found
               keyPreview: null, // We'll create preview versions later if needed
               width: null, // We'll extract this from video metadata later
               height: null,
@@ -171,7 +201,7 @@ async function populateVideosFromS3() {
             }
           })
           
-          console.log(`✅ Added: ${videoFile.key} (ID: ${video.id}, Size: ${actualFileSize ? Math.round(actualFileSize/1024) + 'KB' : 'unknown'})`)
+          console.log(`✅ Added: ${videoFile.key} (ID: ${video.id}, Size: ${actualFileSize ? Math.round(actualFileSize/1024) + 'KB' : 'unknown'}${keyThumb ? ', Thumbnail: ✅' : ', Thumbnail: ❌'})`)
           addedVideos++
           
         } catch (error) {
@@ -187,6 +217,25 @@ async function populateVideosFromS3() {
     console.log(`📹 Total videos found: ${totalVideos}`)
     console.log(`✅ Added: ${addedVideos} videos`)
     console.log(`⏭️  Skipped: ${skippedVideos} existing videos`)
+    
+    // Show thumbnail statistics
+    if (addedVideos > 0) {
+      const videosWithThumbnails = await prisma.video.count({
+        where: {
+          AND: [
+            { keyThumb: { not: null } },
+            { keyThumb: { not: '' } }
+          ]
+        }
+      })
+      const totalVideosInDb = await prisma.video.count()
+      const thumbnailCoverage = Math.round((videosWithThumbnails / totalVideosInDb) * 100)
+      
+      console.log(`\n🖼️  Thumbnail Statistics:`)
+      console.log(`   Total videos in database: ${totalVideosInDb}`)
+      console.log(`   Videos with thumbnails: ${videosWithThumbnails}`)
+      console.log(`   Thumbnail coverage: ${thumbnailCoverage}%`)
+    }
     
     // Show album statistics
     const albums = await prisma.album.findMany({
