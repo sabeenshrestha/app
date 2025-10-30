@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { HiChevronLeft, HiChevronRight, HiPlay, HiPause, HiVolumeUp, HiVolumeOff, HiVideoCamera } from 'react-icons/hi'
+import { HiPlay, HiPause, HiVolumeUp, HiVolumeOff, HiVideoCamera } from 'react-icons/hi'
 import { MdFullscreen, MdFullscreenExit } from 'react-icons/md'
 import { AiOutlineLoading3Quarters } from 'react-icons/ai'
 
@@ -39,19 +39,23 @@ export default function VideoViewer({
     console.log('VideoViewer getStreamingUrl called with:', {
       videoItem_id: videoItem?.id,
       videoItem_key: videoItem?.key,
+      videoItem_keyOriginal: videoItem?.keyOriginal,
       videoItem_urls: videoItem?.urls,
       videoItem_type: videoItem?.type
     })
-    
-    if (videoItem?.key) {
-      const url = `/api/videos/simple?key=${encodeURIComponent(videoItem.key)}`
-      console.log('Using streaming URL:', url)
+
+    const key = videoItem?.keyOriginal || videoItem?.key
+    if (key) {
+      const url = `/api/videos/stream?key=${encodeURIComponent(key)}`
+      console.log('Using streaming URL from key:', url)
       return url
     }
+
     if (videoItem?.urls?.original) {
-      console.log('Using original URL:', videoItem.urls.original)
+      console.log('Using provided original URL:', videoItem.urls.original)
       return videoItem.urls.original
     }
+
     console.log('No URL found for video item')
     return ''
   }
@@ -81,9 +85,10 @@ export default function VideoViewer({
 
   const toggleMute = () => {
     if (!videoRef.current) return
-    
-    videoRef.current.muted = !videoRef.current.muted
-    setIsMuted(videoRef.current.muted)
+
+    const nextMuted = !isMuted
+    videoRef.current.muted = nextMuted
+    setIsMuted(nextMuted)
   }
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -164,11 +169,13 @@ export default function VideoViewer({
     setDuration(0)
     setIsLoading(false)
     setHasError(false)
+    setIsMuted(false)
     
     // Pause previous video if it exists
     if (videoRef.current) {
       videoRef.current.pause()
       videoRef.current.currentTime = 0
+      videoRef.current.muted = false
     }
   }, [video?.id])
 
@@ -190,25 +197,9 @@ export default function VideoViewer({
           </div>
         </div>
         
-        <div className="flex items-center gap-2">
-          <span className="text-gray-400 text-sm">
-            {currentIndex + 1} of {totalCount}
-          </span>
-          <button
-            onClick={onPrevious}
-            disabled={!hasPrevious}
-            className="p-2 rounded-full hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            <HiChevronLeft className="w-5 h-5 text-white" />
-          </button>
-          <button
-            onClick={onNext}
-            disabled={!hasNext}
-            className="p-2 rounded-full hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            <HiChevronRight className="w-5 h-5 text-white" />
-          </button>
-        </div>
+        <span className="text-gray-400 text-sm">
+          {currentIndex + 1} of {totalCount}
+        </span>
       </div>
 
       {/* Video display area */}
@@ -239,13 +230,33 @@ export default function VideoViewer({
               preload="metadata"
               crossOrigin="anonymous"
               playsInline
+              controls
+              autoPlay
+              muted={isMuted}
               onTimeUpdate={handleTimeUpdate}
               onLoadedMetadata={handleLoadedMetadata}
               onLoadStart={() => setIsLoading(true)}
-              onCanPlay={() => setIsLoading(false)}
-              onPlay={() => setIsPlaying(true)}
+              onCanPlay={async () => {
+                setIsLoading(false)
+                if (videoRef.current) {
+                  try {
+                    await videoRef.current.play()
+                    setIsPlaying(true)
+                    setIsMuted(videoRef.current.muted)
+                  } catch (error) {
+                    // Autoplay may still be blocked; user can press play manually
+                  }
+                }
+              }}
+              onPlay={() => {
+                setIsPlaying(true)
+                setIsMuted(videoRef.current?.muted ?? false)
+              }}
               onPause={() => setIsPlaying(false)}
-              onError={() => setHasError(true)}
+              onError={(e) => {
+                console.error('Video error for src:', getStreamingUrl(video), e)
+                setHasError(true)
+              }}
               poster={video.urls?.thumb}
             />
 
@@ -265,25 +276,6 @@ export default function VideoViewer({
                 <div className="w-20 h-20 rounded-full bg-white bg-opacity-90 flex items-center justify-center hover:bg-opacity-100 transition-all">
                   <HiPlay className="w-8 h-8 text-black ml-1" />
                 </div>
-              </button>
-            )}
-
-            {/* Navigation arrows overlay */}
-            {hasPrevious && (
-              <button
-                onClick={onPrevious}
-                className="absolute left-4 top-1/2 transform -translate-y-1/2 p-3 rounded-full bg-black bg-opacity-50 hover:bg-opacity-75 transition-all"
-              >
-                <HiChevronLeft className="w-8 h-8 text-white" />
-              </button>
-            )}
-
-            {hasNext && (
-              <button
-                onClick={onNext}
-                className="absolute right-4 top-1/2 transform -translate-y-1/2 p-3 rounded-full bg-black bg-opacity-50 hover:bg-opacity-75 transition-all"
-              >
-                <HiChevronRight className="w-8 h-8 text-white" />
               </button>
             )}
           </>

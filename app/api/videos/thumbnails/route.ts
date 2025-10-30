@@ -1,187 +1,147 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { PrismaClient } from '@prisma/client'
+import { prisma } from '@/lib/db'
 import { getObject, putObject } from '@/lib/s3'
-import ffmpeg from 'fluent-ffmpeg'
-import fs from 'fs'
-import path from 'path'
+import { promises as fs } from 'fs'
 import os from 'os'
+import path from 'path'
 
-const prisma = new PrismaClient()
+const THUMBNAIL_APIS_ENABLED = process.env.ENABLE_THUMBNAIL_APIS === '1'
 
-// Force dynamic rendering for this route
-export const dynamic = 'force-dynamic'
-
-// Configuration
 const THUMBNAIL_WIDTH = 320
 const THUMBNAIL_HEIGHT = 240
+const THUMBNAIL_SUFFIX = '_thumb.jpg'
 
-async function generateVideoThumbnail(inputBuffer: Buffer, outputPath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    // Create a temporary input file
-    const tempInputPath = path.join(os.tmpdir(), `temp_video_${Date.now()}.mp4`)
-    
-    try {
-      // Write buffer to temporary file
-      fs.writeFileSync(tempInputPath, inputBuffer)
-      
-      ffmpeg(tempInputPath)
-        .screenshots({
-          timestamps: ['00:00:02'], // Take screenshot at 2 seconds
-          filename: path.basename(outputPath),
-          folder: path.dirname(outputPath),
-          size: `${THUMBNAIL_WIDTH}x${THUMBNAIL_HEIGHT}`
-        })
-        .on('end', () => {
-          // Clean up temp input file
-          try {
-            fs.unlinkSync(tempInputPath)
-          } catch (e) {
-            console.warn('Failed to clean up temp file:', e)
-          }
-          resolve(outputPath)
-        })
-        .on('error', (err: any) => {
-          // Clean up temp input file
-          try {
-            fs.unlinkSync(tempInputPath)
-          } catch (e) {
-            console.warn('Failed to clean up temp file:', e)
-          }
-          reject(err)
-        })
-    } catch (error) {
-      reject(error)
-    }
-  })
+// Use a loose type here to avoid ESM/CJS default interop typing issues
+let ffmpegModulePromise: Promise<any> | null = null
+
+async function getFfmpeg() {
+  const mod: any = await (ffmpegModulePromise ??= import('fluent-ffmpeg'))
+  // Support both ESM default and CJS export shapes
+  return mod?.default ?? mod
 }
 
-export async function POST(req: NextRequest) {
+export const dynamic = 'force-dynamic'
+
+function thumbnailsDisabledResponse() {
+  return NextResponse.json(
+    {
+      error: 'Video thumbnail APIs are disabled',
+      hint: 'Set ENABLE_THUMBNAIL_APIS=1 in your environment to enable them.',
+    },
+    { status: 503 },
+  )
+}
+
+function getExpectedThumbnailKey(videoKey: string) {
+  return videoKey.replace(/\.(mp4|avi|mov|wmv|flv|webm|mkv|m4v|3gp|ogv)$/i, THUMBNAIL_SUFFIX)
+}
+
+async function generateVideoThumbnail(inputBuffer: Buffer, outputPath: string) {
+  const ffmpeg = await getFfmpeg()
+  const tempInputPath = path.join(os.tmpdir(), `temp_video_${Date.now()}.mp4`)
+
+  await fs.writeFile(tempInputPath, inputBuffer)
+
   try {
-    console.log('🎬 Starting video thumbnail generation API...')
-    
-    // Get all videos that don't have thumbnails
+    await new Promise<void>((resolve, reject) => {
+      ffmpeg(tempInputPath)
+        .screenshots({
+          timestamps: ['00:00:02'],
+          filename: path.basename(outputPath),
+          folder: path.dirname(outputPath),
+          size: `${THUMBNAIL_WIDTH}x${THUMBNAIL_HEIGHT}`,
+        })
+        .on('end', () => resolve())
+        .on('error', (err: unknown) => reject(err))
+    })
+  } finally {
+    await fs.rm(tempInputPath, { force: true }).catch(() => {})
+  }
+}
+
+export async function POST() {
+  if (!THUMBNAIL_APIS_ENABLED) {
+    return thumbnailsDisabledResponse()
+  }
+
+  try {
     const videos = await prisma.video.findMany({
-      where: {
-        OR: [
-          { keyThumb: null },
-          { keyThumb: '' }
-        ]
-      },
-      select: {
-        id: true,
-        keyOriginal: true,
-        keyThumb: true
-      }
+      where: { OR: [{ keyThumb: null }, { keyThumb: '' }] },
+      select: { id: true, keyOriginal: true },
     })
 
-    console.log(`📊 Found ${videos.length} videos without thumbnails`)
-
     if (videos.length === 0) {
-      return NextResponse.json({ 
-        success: true, 
-        message: 'All videos already have thumbnails!',
+      return NextResponse.json({
+        success: true,
+        message: 'All videos already have thumbnails.',
         processed: 0,
-        errors: 0
+        errors: 0,
       })
     }
 
-    let successCount = 0
-    let errorCount = 0
-    const errors: string[] = []
+    let processed = 0
+    let errors = 0
+    const errorDetails: string[] = []
 
-    for (let i = 0; i < videos.length; i++) {
-      const video = videos[i]
-      console.log(`🔄 Processing video ${i + 1}/${videos.length}: ${video.keyOriginal}`)
+    for (const video of videos) {
+      const thumbnailKey = getExpectedThumbnailKey(video.keyOriginal)
+      const tempThumbnailPath = path.join(os.tmpdir(), `video_thumb_${video.id}_${Date.now()}.jpg`)
 
       try {
-        // Download video from S3
-        console.log('📥 Downloading video from S3...')
         const videoBuffer = await getObject(video.keyOriginal)
-        
         if (!videoBuffer) {
-          const error = `Failed to download video: ${video.keyOriginal}`
-          console.error(`❌ ${error}`)
-          errors.push(error)
-          errorCount++
-          continue
+          throw new Error(`Unable to download original video ${video.keyOriginal}`)
         }
 
-        // Generate thumbnail filename
-        const thumbnailKey = video.keyOriginal.replace(/\.(mp4|mov|avi|mkv|webm)$/i, '_thumb.jpg')
-        const tempThumbnailPath = path.join(os.tmpdir(), `thumbnail_${video.id}_${Date.now()}.jpg`)
-
-        // Generate thumbnail
-        console.log('🖼️  Generating thumbnail...')
         await generateVideoThumbnail(videoBuffer, tempThumbnailPath)
+        const thumbnailBuffer = await fs.readFile(tempThumbnailPath)
 
-        // Read generated thumbnail
-        const thumbnailBuffer = fs.readFileSync(tempThumbnailPath)
-
-        // Upload thumbnail to S3
-        console.log('📤 Uploading thumbnail to S3...')
         await putObject(thumbnailKey, thumbnailBuffer, 'image/jpeg')
-
-        // Update database
-        console.log('💾 Updating database...')
         await prisma.video.update({
           where: { id: video.id },
-          data: { keyThumb: thumbnailKey }
+          data: { keyThumb: thumbnailKey },
         })
 
-        // Clean up temp file
-        try {
-          fs.unlinkSync(tempThumbnailPath)
-        } catch (e) {
-          console.warn('⚠️  Failed to clean up temp thumbnail:', e)
-        }
-
-        console.log(`✅ Successfully processed video ${video.id}`)
-        successCount++
-
+        processed++
       } catch (error) {
-        const errorMsg = `Error processing video ${video.id}: ${error instanceof Error ? error.message : 'Unknown error'}`
-        console.error(`❌ ${errorMsg}`)
-        errors.push(errorMsg)
-        errorCount++
+        const message = error instanceof Error ? error.message : 'Unknown error'
+        console.error(`Error processing video ${video.keyOriginal}:`, error)
+        errorDetails.push(`${video.keyOriginal}: ${message}`)
+        errors++
+      } finally {
+        await fs.rm(tempThumbnailPath, { force: true }).catch(() => {})
       }
     }
 
-    console.log(`📈 Thumbnail generation complete!`)
-    console.log(`✅ Success: ${successCount}`)
-    console.log(`❌ Errors: ${errorCount}`)
-
     return NextResponse.json({
       success: true,
-      message: `Processed ${successCount + errorCount} videos`,
-      processed: successCount,
-      errors: errorCount,
-      errorDetails: errors.slice(0, 10) // Limit error details to first 10
+      message: 'Video thumbnail generation completed',
+      processed,
+      errors,
+      errorDetails: errorDetails.slice(0, 10),
+      totalProcessed: videos.length,
     })
-
   } catch (error) {
-    console.error('💥 Fatal error:', error)
+    console.error('Fatal error generating video thumbnails:', error)
     return NextResponse.json(
-      { 
-        success: false, 
-        error: 'Failed to generate video thumbnails', 
-        details: error instanceof Error ? error.message : 'Unknown error' 
-      }, 
-      { status: 500 }
+      {
+        error: 'Failed to generate video thumbnails',
+        details: error instanceof Error ? error.message : 'Unknown error',
+      },
+      { status: 500 },
     )
   }
 }
 
-export async function GET(req: NextRequest) {
+export async function GET() {
+  if (!THUMBNAIL_APIS_ENABLED) {
+    return thumbnailsDisabledResponse()
+  }
+
   try {
-    // Get statistics about video thumbnails
     const totalVideos = await prisma.video.count()
     const videosWithThumbnails = await prisma.video.count({
-      where: {
-        AND: [
-          { keyThumb: { not: null } },
-          { keyThumb: { not: '' } }
-        ]
-      }
+      where: { AND: [{ keyThumb: { not: null } }, { keyThumb: { not: '' } }] },
     })
     const videosWithoutThumbnails = totalVideos - videosWithThumbnails
 
@@ -189,13 +149,13 @@ export async function GET(req: NextRequest) {
       totalVideos,
       videosWithThumbnails,
       videosWithoutThumbnails,
-      thumbnailCoverage: totalVideos > 0 ? Math.round((videosWithThumbnails / totalVideos) * 100) : 0
+      thumbnailCoverage: totalVideos > 0 ? Math.round((videosWithThumbnails / totalVideos) * 100) : 0,
     })
   } catch (error) {
-    console.error('Error getting thumbnail stats:', error)
+    console.error('Error getting video thumbnail stats:', error)
     return NextResponse.json(
       { error: 'Failed to get thumbnail statistics' },
-      { status: 500 }
+      { status: 500 },
     )
   }
 }

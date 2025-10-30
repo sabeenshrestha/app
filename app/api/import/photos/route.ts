@@ -1,20 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { S3Client, ListObjectsV2Command } from '@aws-sdk/client-s3'
+import { getS3Client, S3_BUCKET } from '@/lib/s3'
+
+async function getSdkResources() {
+  const [sdk, client] = await Promise.all([import('@aws-sdk/client-s3'), getS3Client()])
+  return { ...sdk, client }
+}
 
 // Force dynamic rendering for this route
 export const dynamic = 'force-dynamic'
 
-// Initialize S3 client
-const s3Client = new S3Client({
-  region: process.env.AWS_REGION || process.env.S3_REGION || 'us-east-1',
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || ''
-  }
-})
-
-const BUCKET_NAME = process.env.S3_BUCKET_NAME || ''
+const BUCKET_NAME = S3_BUCKET || ''
 
 export async function POST(req: NextRequest) {
   try {
@@ -47,6 +43,8 @@ export async function POST(req: NextRequest) {
       hasSecretKey: !!process.env.AWS_SECRET_ACCESS_KEY
     })
 
+    const { ListObjectsV2Command, client } = await getSdkResources()
+
     do {
       // List objects from S3 bucket
       const listCommand = new ListObjectsV2Command({
@@ -56,7 +54,7 @@ export async function POST(req: NextRequest) {
       })
 
       console.log('Sending S3 ListObjectsV2 command...')
-      const listResponse = await s3Client.send(listCommand)
+      const listResponse = await client.send(listCommand)
       console.log('S3 response received:', {
         keyCount: listResponse.KeyCount,
         isTruncated: listResponse.IsTruncated,

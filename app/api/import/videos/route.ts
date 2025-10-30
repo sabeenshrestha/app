@@ -1,33 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { S3Client, ListObjectsV2Command, HeadObjectCommand } from '@aws-sdk/client-s3'
+import { getS3Client, S3_BUCKET } from '@/lib/s3'
+
+async function getSdkResources() {
+  const [sdk, client] = await Promise.all([import('@aws-sdk/client-s3'), getS3Client()])
+  return { ...sdk, client }
+}
 
 // Force dynamic rendering for this route
 export const dynamic = 'force-dynamic'
 
-// Initialize S3 client
-const s3Client = new S3Client({
-  region: process.env.AWS_REGION || process.env.S3_REGION || 'us-east-1',
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || ''
-  }
-})
-
-const BUCKET_NAME = process.env.S3_BUCKET_NAME || ''
+const BUCKET_NAME = S3_BUCKET || ''
 
 function getExpectedThumbnailKey(videoKey: string): string {
   // Generate expected thumbnail key: video.mp4 -> video_thumb.jpg
   return videoKey.replace(/\.(mp4|avi|mov|wmv|flv|webm|mkv|m4v|3gp|ogv)$/i, '_thumb.jpg')
 }
 
-async function checkThumbnailExists(thumbnailKey: string): Promise<boolean> {
+type S3Resources = Awaited<ReturnType<typeof getSdkResources>>
+
+async function checkThumbnailExists(thumbnailKey: string, resources: S3Resources): Promise<boolean> {
   try {
+    const { HeadObjectCommand, client } = resources
     const headCommand = new HeadObjectCommand({
       Bucket: BUCKET_NAME,
-      Key: thumbnailKey
+      Key: thumbnailKey,
     })
-    await s3Client.send(headCommand)
+    await client.send(headCommand)
     return true
   } catch (error) {
     // If we get an error, the thumbnail doesn't exist
@@ -66,6 +65,9 @@ export async function POST(req: NextRequest) {
       hasSecretKey: !!process.env.AWS_SECRET_ACCESS_KEY
     })
 
+    const resources = await getSdkResources()
+    const { ListObjectsV2Command, client } = resources
+
     do {
       // List objects from S3 bucket
       const listCommand = new ListObjectsV2Command({
@@ -75,7 +77,7 @@ export async function POST(req: NextRequest) {
       })
 
       console.log('Sending S3 ListObjectsV2 command...')
-      const listResponse = await s3Client.send(listCommand)
+      const listResponse = await client.send(listCommand)
       console.log('S3 response received:', {
         keyCount: listResponse.KeyCount,
         isTruncated: listResponse.IsTruncated,
@@ -127,7 +129,7 @@ export async function POST(req: NextRequest) {
 
           // Check if thumbnail exists in S3
           const expectedThumbnailKey = getExpectedThumbnailKey(obj.Key)
-          const thumbnailExists = await checkThumbnailExists(expectedThumbnailKey)
+          const thumbnailExists = await checkThumbnailExists(expectedThumbnailKey, resources)
           const keyThumb = thumbnailExists ? expectedThumbnailKey : null
           
           if (thumbnailExists) {

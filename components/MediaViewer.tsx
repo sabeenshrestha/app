@@ -37,11 +37,22 @@ export default function MediaViewer({
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [shouldAutoScroll, setShouldAutoScroll] = useState(false)
+  const [imageDimensions, setImageDimensions] = useState<Record<string, {width: number, height: number}>>({})
+  const [imageRotations, setImageRotations] = useState<Record<string, number>>({}) // Track rotation for each image
   const ITEMS_PER_PAGE = 50
+  const videoFiltersApplied = Boolean(filterTag || activeTag || activeAlbum?.id)
 
   // Load media in chunks for better performance
   const loadMoreMedia = useCallback(async (resetData = false) => {
     if (loading || loadingMore) return
+
+    if (mediaType === 'videos' && !videoFiltersApplied) {
+      setAllMedia([])
+      setHasMore(false)
+      setLoading(false)
+      setLoadingMore(false)
+      return
+    }
     
     const currentOffset = resetData ? 0 : allMedia.length
     const isInitialLoad = resetData || allMedia.length === 0
@@ -85,7 +96,8 @@ export default function MediaViewer({
         const videoParams = new URLSearchParams()
         if (filterTag) videoParams.set('tag', filterTag)
         if (activeTag) videoParams.set('tag', activeTag)
-        if (activeAlbum?.id) videoParams.set('album_id', String(activeAlbum.id))
+        // API expects albumId (camelCase)
+        if (activeAlbum?.id) videoParams.set('albumId', String(activeAlbum.id))
         videoParams.set('limit', String(ITEMS_PER_PAGE))
         videoParams.set('offset', String(currentOffset))
         videoParams.set('includeStreamUrls', 'true')
@@ -133,10 +145,18 @@ export default function MediaViewer({
       setLoading(false)
       setLoadingMore(false)
     }
-  }, [loading, loadingMore, allMedia.length, filterTag, activeTag, activeAlbum?.id, mediaType])
+  }, [loading, loadingMore, allMedia.length, filterTag, activeTag, activeAlbum?.id, mediaType, videoFiltersApplied])
 
   // Load initial data ensuring current media is included
   const loadInitialDataWithCurrentMedia = useCallback(async () => {
+    if (mediaType === 'videos' && !videoFiltersApplied) {
+      setAllMedia([])
+      setHasMore(false)
+      setLoading(false)
+      setShouldAutoScroll(false)
+      return
+    }
+
     if (loading || !currentMedia) return
     
     setLoading(true)
@@ -180,7 +200,8 @@ export default function MediaViewer({
           const videoParams = new URLSearchParams()
           if (filterTag) videoParams.set('tag', filterTag)
           if (activeTag) videoParams.set('tag', activeTag)
-          if (activeAlbum?.id) videoParams.set('album_id', String(activeAlbum.id))
+          // API expects albumId (camelCase)
+          if (activeAlbum?.id) videoParams.set('albumId', String(activeAlbum.id))
           videoParams.set('limit', String(chunkSize))
           videoParams.set('offset', String(currentOffset))
           videoParams.set('includeStreamUrls', 'true')
@@ -259,7 +280,7 @@ export default function MediaViewer({
     } finally {
       setLoading(false)
     }
-  }, [loading, currentMedia, filterTag, activeTag, activeAlbum?.id, mediaType])
+  }, [loading, currentMedia, filterTag, activeTag, activeAlbum?.id, mediaType, videoFiltersApplied])
 
   const scrollToCurrentMedia = () => {
     if (!scrollContainerRef.current) {
@@ -353,6 +374,30 @@ export default function MediaViewer({
     }
   }, [loading, loadingMore, hasMore, loadMoreMedia])
 
+  // Callback to handle when image dimensions are detected
+  const handleImageDimensions = (mediaId: number, mediaType: string, width: number, height: number) => {
+    const key = `${mediaType}-${mediaId}`
+    setImageDimensions(prev => ({
+      ...prev,
+      [key]: { width, height }
+    }))
+  }
+
+  // Handle rotation of images
+  const handleRotateImage = (mediaId: number, mediaType: string, e: React.MouseEvent) => {
+    e.stopPropagation() // Prevent thumbnail click
+    const key = `${mediaType}-${mediaId}`
+    setImageRotations(prev => {
+      const currentRotation = prev[key] || 0
+      const newRotation = (currentRotation + 90) % 360
+      console.log(`Rotating ${key}: ${currentRotation}° → ${newRotation}°`)
+      return {
+        ...prev,
+        [key]: newRotation
+      }
+    })
+  }
+
   const currentIndex = allMedia.findIndex(media => {
     const mediaId = media.id
     const mediaType = media.type
@@ -375,6 +420,9 @@ export default function MediaViewer({
     }
     return matches
   })
+
+  const resolvedCurrentMedia = currentIndex >= 0 ? allMedia[currentIndex] : null
+  const displayedMedia = resolvedCurrentMedia || currentMedia
 
   const goToPrevious = () => {
     if (currentIndex > 0) {
@@ -595,9 +643,9 @@ export default function MediaViewer({
 
         {/* Media content */}
         <div className="flex-1 flex items-center justify-center p-4 min-h-0 overflow-hidden">
-          {currentMedia.type === 'video' ? (
+          {displayedMedia?.type === 'video' ? (
             <VideoViewer 
-              video={currentMedia}
+              video={displayedMedia}
               onPrevious={goToPrevious}
               onNext={goToNext}
               hasPrevious={currentIndex > 0}
@@ -606,7 +654,7 @@ export default function MediaViewer({
               totalCount={allMedia.length}
             />
           ) : (
-            <PhotoViewer media={currentMedia} />
+            displayedMedia && <PhotoViewer media={displayedMedia} />
           )}
         </div>
       </div>
@@ -639,26 +687,38 @@ export default function MediaViewer({
               const isSelectedByIdAndType = mediaId === currentId && mediaType === currentType
               const isSelected = currentType ? isSelectedByIdAndType : isSelectedById
               
-              // Detect orientation based on width/height
-              const width = media.width || 0
-              const height = media.height || 0
-              const isPortrait = height > width
-              const isSquare = Math.abs(width - height) < Math.min(width, height) * 0.1 // Within 10% difference
+              // Detect orientation based on width/height (use client-side detected dimensions if available)
+              const dimensionKey = `${media.type}-${media.id}`
+              const detectedDimensions = imageDimensions[dimensionKey]
+              const width = detectedDimensions?.width || media.width || 0
+              const height = detectedDimensions?.height || media.height || 0
+              const isPortrait = height > width && width > 0 && height > 0 // Ensure both dimensions are valid
+              const isSquare = width > 0 && height > 0 && Math.abs(width - height) < Math.min(width, height) * 0.1 // Within 10% difference
               
-              // Debug logging for the first few items and any selected items
-              if (index < 3 || isSelected) {
-                console.log(`Media ${index} (${isSelected ? 'SELECTED' : 'not selected'}):`, {
+              // Enhanced debug logging for orientation
+              if (index < 5 || isSelected) {
+                console.log(`Media ${index} orientation debug:`, {
                   mediaId,
                   mediaType,
-                  currentId,
-                  currentType,
-                  isSelectedById,
-                  isSelectedByIdAndType,
-                  finalIsSelected: isSelected,
-                  dimensions: `${width}x${height}`,
-                  orientation: isPortrait ? 'portrait' : isSquare ? 'square' : 'landscape'
+                  serverWidth: media.width,
+                  serverHeight: media.height,
+                  detectedWidth: detectedDimensions?.width,
+                  detectedHeight: detectedDimensions?.height,
+                  finalWidth: width,
+                  finalHeight: height,
+                  isPortrait,
+                  isSquare,
+                  aspectRatio: width > 0 ? (height / width).toFixed(2) : 'unknown',
+                  orientation: isPortrait ? 'PORTRAIT' : isSquare ? 'SQUARE' : 'LANDSCAPE',
+                  finalIsSelected: isSelected
                 })
               }
+              
+              // Get rotation for this image
+              const key = `${media.type}-${media.id}`
+              const rotation = imageRotations[key] || 0
+              
+              console.log(`Rendering thumbnail ${key} with rotation: ${rotation}°`)
               
               return (
                 <div
@@ -676,23 +736,29 @@ export default function MediaViewer({
                   >
                     <LazyThumbnail 
                       item={media} 
-                      className={`${
-                        isPortrait 
-                          ? 'h-full w-auto max-w-full object-cover' // Portrait: fit height, auto width
-                          : 'w-full h-auto max-h-full object-cover' // Landscape/Square: fit width, auto height
-                      }`}
+                      rotation={rotation}
+                      onImageLoad={(width, height) => handleImageDimensions(media.id, media.type, width, height)}
                     />
                   </div>
+                  
+                  {/* Rotate button */}
+                  <button
+                    onClick={(e) => handleRotateImage(media.id, media.type, e)}
+                    className="absolute top-1 left-1 w-6 h-6 bg-black/70 hover:bg-black/90 rounded-full flex items-center justify-center text-white text-xs transition-all"
+                    title={`Rotate (currently ${rotation}°)`}
+                  >
+                    ↻
+                  </button>
                   {/* Debug indicator for selected item */}
                   {isSelected && (
                     <div className="absolute top-1 right-1 w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
                   )}
-                  {/* Orientation indicator for debugging */}
-                  {(isPortrait || isSquare) && (
-                    <div className={`absolute bottom-1 left-1 w-1 h-1 rounded-full ${
-                      isPortrait ? 'bg-green-400' : 'bg-yellow-400'
-                    }`}></div>
-                  )}
+                  {/* Enhanced orientation indicator for debugging */}
+                  <div className={`absolute bottom-1 left-1 w-3 h-3 rounded-full border border-white text-white text-xs flex items-center justify-center font-bold ${
+                    isPortrait ? 'bg-green-500' : isSquare ? 'bg-yellow-500' : 'bg-red-500'
+                  }`}>
+                    {isPortrait ? 'P' : isSquare ? 'S' : 'L'}
+                  </div>
                 </div>
               )
             })

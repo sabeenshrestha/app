@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { s3 } from '@/lib/s3'
-import { GetObjectCommand } from '@aws-sdk/client-s3'
+import { getS3Client, S3_BUCKET } from '@/lib/s3'
 
 // Force dynamic rendering for this route
 export const dynamic = 'force-dynamic'
-
-const S3_BUCKET = process.env.S3_BUCKET_NAME || process.env.S3_BUCKET as string
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
@@ -16,6 +13,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const [{ GetObjectCommand }, s3] = await Promise.all([import('@aws-sdk/client-s3'), getS3Client()])
     const command = new GetObjectCommand({ Bucket: S3_BUCKET, Key: key })
     const obj = await s3.send(command)
     

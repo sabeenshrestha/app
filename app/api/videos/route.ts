@@ -40,6 +40,9 @@ export async function GET(req: NextRequest) {
     const result = rows.map((v: any) => ({
       id: v.id,
       type: 'video',
+      keyOriginal: v.keyOriginal,
+      keyThumb: v.keyThumb,
+      keyPreview: v.keyPreview,
       urls: {
         // Only include streaming URL when explicitly requested (for video playback)
         ...(includeStreamUrls && { original: `/api/videos/stream?key=${encodeURIComponent(v.keyOriginal)}` }),

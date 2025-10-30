@@ -1,24 +1,50 @@
-import { NextRequest } from 'next/server'
-import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'
+import { NextRequest, NextResponse } from 'next/server'
+import { getS3Client, S3_BUCKET } from '@/lib/s3'
 
-// Force dynamic rendering for this route
 export const dynamic = 'force-dynamic'
 
-const s3 = new S3Client({ 
-  region: process.env.AWS_REGION || process.env.S3_REGION || 'ap-southeast-2', 
-  endpoint: process.env.S3_ENDPOINT || undefined, 
-  forcePathStyle: !!process.env.S3_ENDPOINT,
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || ''
+async function readBody(body: any): Promise<Buffer> {
+  if (!body) {
+    return Buffer.alloc(0)
   }
-})
-const S3_BUCKET = process.env.S3_BUCKET_NAME || process.env.S3_BUCKET as string
+
+  if (body.transformToByteArray) {
+    const bytes = await body.transformToByteArray()
+    return Buffer.from(bytes)
+  }
+
+  const chunks: Uint8Array[] = []
+  for await (const chunk of body as AsyncIterable<Uint8Array>) {
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
 
 export async function GET(req: NextRequest) {
   const key = new URL(req.url).searchParams.get('key')
-  if (!key) return new Response('Missing key', { status: 400 })
-  const obj = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }))
-  const body = obj.Body as any
-  return new Response(body, { headers: { 'Content-Type': obj.ContentType || 'image/jpeg', 'Cache-Control': 'public, max-age=3600' } })
+  if (!key) {
+    return NextResponse.json({ error: 'Missing key parameter' }, { status: 400 })
+  }
+
+  try {
+    const [{ GetObjectCommand }, s3] = await Promise.all([import('@aws-sdk/client-s3'), getS3Client()])
+    const response = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }))
+
+    if (!response.Body) {
+      return NextResponse.json({ error: 'Photo not found' }, { status: 404 })
+    }
+
+    const photoBuffer = await readBody(response.Body)
+
+    return new NextResponse(photoBuffer, {
+      headers: {
+        'Content-Type': response.ContentType || 'image/jpeg',
+        'Content-Length': response.ContentLength?.toString() || '',
+        'Cache-Control': 'public, max-age=3600',
+      },
+    })
+  } catch (error) {
+    console.error('Error fetching photo from S3:', error)
+    return NextResponse.json({ error: 'Failed to fetch photo' }, { status: 500 })
+  }
 }

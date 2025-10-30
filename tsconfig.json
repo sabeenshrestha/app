@@ -27,7 +27,10 @@
       {
         "name": "next"
       }
-    ]
+    ],
+    // Performance optimizations
+    "importsNotUsedAsValues": "remove",
+    "verbatimModuleSyntax": false
   },
   "include": [
     "next-env.d.ts",
@@ -36,6 +39,11 @@
     ".next/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    ".next",
+    "out",
+    "build",
+    "dist",
+    "scripts/*.js" // Exclude JS files in scripts
   ]
 }

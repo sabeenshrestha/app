@@ -45,9 +45,9 @@ export default function Page(){
   // Ref for scrollable container
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
-  const videos = media.filter(m => m.type === 'video')
   const selectedMedia = media.filter(item => selected.has(item.id))
   const ITEMS_PER_PAGE = 20
+  const hasVideoFilter = Boolean(filterTag || activeTag || activeAlbum?.id)
 
   const refresh = useCallback(async (append = false) => {
     if (!append) {
@@ -105,10 +105,19 @@ export default function Page(){
       
       let hasMoreVideos = false
       if (mediaType === 'videos') {
+        if (!hasVideoFilter) {
+          allMedia = []
+          setHasMore(false)
+          setMedia(allMedia)
+          setCurrentOffset(0)
+          return
+        }
+
         const videoUrl = '/api/videos?' + new URLSearchParams({
           ...(filterTag && { tag: filterTag }),
           ...(activeTag && { tag: activeTag }),
-          ...(activeAlbum?.id && { album_id: String(activeAlbum.id) }),
+          // API expects albumId (camelCase)
+          ...(activeAlbum?.id && { albumId: String(activeAlbum.id) }),
           limit: String(ITEMS_PER_PAGE),
           offset: String(offset),
           includeStreamUrls: 'false'  // Don't include streaming URLs for listing
@@ -141,7 +150,7 @@ export default function Page(){
       setLoading(false)
       setLoadingMore(false)
     }
-  }, [filterTag, activeTag, activeAlbum, mediaType, currentOffset, media])
+  }, [filterTag, activeTag, activeAlbum, mediaType, currentOffset, media, hasVideoFilter])
 
   const loadMore = useCallback(() => {
     if (!loadingMore && hasMore) {
@@ -686,18 +695,30 @@ export default function Page(){
                       {activeAlbum ? `${activeAlbum.title} - ` : ''}{mediaType === 'photos' ? 'Photos' : 'Videos'}
                     </h3>
                     <p className="text-sm text-gray-600">
-                      {activeAlbum ? `Media from ${activeAlbum.title} album` : `All ${mediaType} in your collection`}
+                      {mediaType === 'videos' && !hasVideoFilter
+                        ? 'Choose an album or tag from the sidebar to load videos.'
+                        : activeAlbum
+                          ? `Media from ${activeAlbum.title} album`
+                          : `All ${mediaType} in your collection`}
                     </p>
                   </div>
                   
                   {media.length === 0 && !loading ? (
                     <div className="text-center py-12">
                       <div className="text-gray-400 mb-4">
-                        <MdPhoto className="w-16 h-16 mx-auto" />
+                        {mediaType === 'videos' ? (
+                          <MdMovie className="w-16 h-16 mx-auto" />
+                        ) : (
+                          <MdPhoto className="w-16 h-16 mx-auto" />
+                        )}
                       </div>
                       <h3 className="text-lg font-medium text-gray-900 mb-2">No media found</h3>
                       <p className="text-gray-600">
-                        {activeAlbum ? `No ${mediaType} in this album.` : `Upload some ${mediaType} to get started!`}
+                        {mediaType === 'videos' && !hasVideoFilter
+                          ? 'Select an album or tag from the sidebar to view videos.'
+                          : activeAlbum
+                            ? `No ${mediaType} in this album.`
+                            : `Upload some ${mediaType} to get started!`}
                       </p>
                     </div>
                   ) : (

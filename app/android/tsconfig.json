@@ -16,7 +16,9 @@
     "jsx": "preserve",
     "declaration": true,
     "outDir": "./dist",
-    "typeRoots": ["./node_modules/@types", "./node_modules/@capacitor"]
+    "typeRoots": ["./node_modules/@types", "./node_modules/@capacitor"],
+    // Explicitly control included global type packages to avoid implicit 'android' library resolution
+    "types": []
   },
   "include": [
     "*.ts",

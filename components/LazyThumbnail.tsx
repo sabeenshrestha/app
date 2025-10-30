@@ -6,14 +6,20 @@ import { HiPhotograph } from 'react-icons/hi'
 interface LazyThumbnailProps {
   item: any
   className?: string
+  style?: React.CSSProperties
+  onImageLoad?: (width: number, height: number) => void
+  rotation?: number // Rotation in degrees (0, 90, 180, 270)
 }
 
-function LazyThumbnail({ item, className = "w-full h-full object-cover" }: LazyThumbnailProps) {
+function LazyThumbnail({ item, className = "w-full h-full object-cover", style, onImageLoad, rotation = 0 }: LazyThumbnailProps) {
   const [isLoaded, setIsLoaded] = useState(false)
   const [isInView, setIsInView] = useState(false)
   const [hasError, setHasError] = useState(false)
+  const [imageOrientation, setImageOrientation] = useState<'portrait' | 'landscape' | 'square' | null>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+
+  console.log(`LazyThumbnail render - Item: ${item?.id}, Rotation: ${rotation}°`)
 
   // Reset states when item changes
   useEffect(() => {
@@ -60,6 +66,21 @@ function LazyThumbnail({ item, className = "w-full h-full object-cover" }: LazyT
   const handleImageLoad = () => {
     setIsLoaded(true)
     setHasError(false)
+    
+    // Get natural dimensions for callback
+    if (imgRef.current && onImageLoad) {
+      const { naturalWidth, naturalHeight } = imgRef.current
+      
+      // Detect orientation for debugging
+      const isPortrait = naturalHeight > naturalWidth
+      const isSquare = Math.abs(naturalWidth - naturalHeight) < Math.min(naturalWidth, naturalHeight) * 0.1
+      const orientation = isPortrait ? 'portrait' : isSquare ? 'square' : 'landscape'
+      
+      setImageOrientation(orientation)
+      onImageLoad(naturalWidth, naturalHeight)
+      
+      console.log(`Image loaded - ${naturalWidth}x${naturalHeight} - ${orientation} - rotation prop: ${rotation}°`)
+    }
   }
 
   const handleImageError = () => {
@@ -76,11 +97,17 @@ function LazyThumbnail({ item, className = "w-full h-full object-cover" }: LazyT
               ref={imgRef}
               src={getThumbnailUrl(item)}
               alt=""
-              className={className}
+              className="object-cover"
+              style={{ 
+                opacity: isLoaded ? 1 : 0, 
+                transition: 'opacity 0.2s',
+                transform: `rotate(${rotation}deg)`,
+                transformOrigin: 'center',
+                border: rotation > 0 ? '2px solid red' : 'none' // Visual debug indicator
+              }}
               loading="lazy"
               onLoad={handleImageLoad}
               onError={handleImageError}
-              style={{ opacity: isLoaded ? 1 : 0, transition: 'opacity 0.2s' }}
             />
           ) : (
             // Error fallback or no thumbnail available
@@ -93,6 +120,13 @@ function LazyThumbnail({ item, className = "w-full h-full object-cover" }: LazyT
               ) : (
                 <HiPhotograph className="w-6 h-6 text-gray-500" />
               )}
+            </div>
+          )}
+
+          {/* Debug rotation display */}
+          {rotation > 0 && (
+            <div className="absolute top-2 right-2 bg-red-500 text-white text-xs px-1 rounded z-10">
+              {rotation}°
             </div>
           )}
 
