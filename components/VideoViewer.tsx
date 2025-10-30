@@ -182,28 +182,14 @@ export default function VideoViewer({
   return (
     <div className="flex-1 flex flex-col bg-black">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 bg-black border-b border-gray-800">
-        <div className="flex items-center gap-3">
-          <HiVideoCamera className="w-6 h-6 text-red-400" />
-          <div>
-            <h2 className="text-white font-semibold">
-              {video?.keyOriginal || `Video ${video?.id}`}
-            </h2>
-            <p className="text-gray-400 text-sm">
-              {video?.width && video?.height && `${video.width} × ${video.height}`}
-              {video?.duration && ` • ${formatTime(video.duration)}`}
-              {video?.fileSize && ` • ${formatFileSize(video.fileSize)}`}
-            </p>
-          </div>
-        </div>
-        
+      <div className="flex items-center justify-end p-4 bg-black border-b border-gray-800">
         <span className="text-gray-400 text-sm">
           {currentIndex + 1} of {totalCount}
         </span>
       </div>
 
       {/* Video display area */}
-      <div className="flex-1 flex items-center justify-center relative">
+  <div className="flex-1 flex items-center justify-center relative min-h-0 overflow-hidden">
         {hasError ? (
           <div className="flex flex-col items-center justify-center text-white">
             <HiVideoCamera className="w-16 h-16 text-gray-600 mb-4" />
@@ -226,7 +212,8 @@ export default function VideoViewer({
             <video
               ref={videoRef}
               src={getStreamingUrl(video)}
-              className="max-w-full max-h-full"
+              className="block max-w-full object-contain"
+              style={{ objectFit: 'contain', maxHeight: 'calc(100vh - 220px)', width: 'auto', height: 'auto' }}
               preload="metadata"
               crossOrigin="anonymous"
               playsInline
@@ -355,13 +342,4 @@ export default function VideoViewer({
       )}
     </div>
   )
-}
-
-// Helper function to format file size
-function formatFileSize(bytes: number): string {
-  if (!bytes) return ''
-  const kb = bytes / 1024
-  if (kb < 1024) return `${kb.toFixed(0)}KB`
-  const mb = kb / 1024
-  return `${mb.toFixed(1)}MB`
 }

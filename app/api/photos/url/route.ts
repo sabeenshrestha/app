@@ -35,8 +35,14 @@ export async function GET(req: NextRequest) {
     }
 
     const photoBuffer = await readBody(response.Body)
+    // Convert Buffer to a proper ArrayBuffer slice for Blob compatibility
+    const arrayBuffer = photoBuffer.buffer.slice(
+      photoBuffer.byteOffset,
+      photoBuffer.byteOffset + photoBuffer.byteLength
+    ) as ArrayBuffer
+    const blob = new Blob([arrayBuffer], { type: response.ContentType || 'image/jpeg' })
 
-    return new NextResponse(photoBuffer, {
+    return new NextResponse(blob, {
       headers: {
         'Content-Type': response.ContentType || 'image/jpeg',
         'Content-Length': response.ContentLength?.toString() || '',

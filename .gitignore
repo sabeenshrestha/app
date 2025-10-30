@@ -3,3 +3,4 @@
 .env
 .next/
 node_modules/
+*.md

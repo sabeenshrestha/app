@@ -7,16 +7,13 @@ interface LazyThumbnailProps {
   item: any
   className?: string
   style?: React.CSSProperties
-  onImageLoad?: (width: number, height: number) => void
   rotation?: number // Rotation in degrees (0, 90, 180, 270)
 }
 
-function LazyThumbnail({ item, className = "w-full h-full object-cover", style, onImageLoad, rotation = 0 }: LazyThumbnailProps) {
+function LazyThumbnail({ item, className = "w-full h-full", style, rotation = 0 }: LazyThumbnailProps) {
   const [isLoaded, setIsLoaded] = useState(false)
   const [isInView, setIsInView] = useState(false)
   const [hasError, setHasError] = useState(false)
-  const [imageOrientation, setImageOrientation] = useState<'portrait' | 'landscape' | 'square' | null>(null)
-  const imgRef = useRef<HTMLImageElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
   console.log(`LazyThumbnail render - Item: ${item?.id}, Rotation: ${rotation}°`)
@@ -66,21 +63,6 @@ function LazyThumbnail({ item, className = "w-full h-full object-cover", style, 
   const handleImageLoad = () => {
     setIsLoaded(true)
     setHasError(false)
-    
-    // Get natural dimensions for callback
-    if (imgRef.current && onImageLoad) {
-      const { naturalWidth, naturalHeight } = imgRef.current
-      
-      // Detect orientation for debugging
-      const isPortrait = naturalHeight > naturalWidth
-      const isSquare = Math.abs(naturalWidth - naturalHeight) < Math.min(naturalWidth, naturalHeight) * 0.1
-      const orientation = isPortrait ? 'portrait' : isSquare ? 'square' : 'landscape'
-      
-      setImageOrientation(orientation)
-      onImageLoad(naturalWidth, naturalHeight)
-      
-      console.log(`Image loaded - ${naturalWidth}x${naturalHeight} - ${orientation} - rotation prop: ${rotation}°`)
-    }
   }
 
   const handleImageError = () => {
@@ -94,16 +76,12 @@ function LazyThumbnail({ item, className = "w-full h-full object-cover", style, 
         <>
           {getThumbnailUrl(item) && !hasError ? (
             <img
-              ref={imgRef}
               src={getThumbnailUrl(item)}
               alt=""
-              className="object-cover"
+              className={`w-full h-full ${item?.type === 'video' ? 'object-contain' : 'object-cover'}`}
               style={{ 
                 opacity: isLoaded ? 1 : 0, 
-                transition: 'opacity 0.2s',
-                transform: `rotate(${rotation}deg)`,
-                transformOrigin: 'center',
-                border: rotation > 0 ? '2px solid red' : 'none' // Visual debug indicator
+                transition: 'opacity 0.2s'
               }}
               loading="lazy"
               onLoad={handleImageLoad}
@@ -123,20 +101,6 @@ function LazyThumbnail({ item, className = "w-full h-full object-cover", style, 
             </div>
           )}
 
-          {/* Debug rotation display */}
-          {rotation > 0 && (
-            <div className="absolute top-2 right-2 bg-red-500 text-white text-xs px-1 rounded z-10">
-              {rotation}°
-            </div>
-          )}
-
-          {/* Video overlay icon - only show if image loaded successfully */}
-          {item.type === 'video' && isLoaded && getThumbnailUrl(item) && (
-            <div className="absolute inset-0 bg-black bg-opacity-20 flex items-center justify-center">
-              <MdMovie className="w-4 h-4 text-white" />
-            </div>
-          )}
-          
           {/* Loading placeholder - only show if we have a URL to load */}
           {!isLoaded && !hasError && getThumbnailUrl(item) && (
             <div className="absolute inset-0 bg-gray-100 animate-pulse" />

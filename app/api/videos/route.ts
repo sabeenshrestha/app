@@ -11,6 +11,8 @@ export async function GET(req: NextRequest) {
     const albumId = searchParams.get('albumId')
     const tag = searchParams.get('tag')
     const includeStreamUrls = searchParams.get('includeStreamUrls') !== 'false'  // Default to true for backward compatibility
+    const limit = Number(searchParams.get('limit') || 0)
+    const offset = Number(searchParams.get('offset') || 0)
     
     const where: any = {}
     
@@ -31,6 +33,8 @@ export async function GET(req: NextRequest) {
     const rows = await prisma.video.findMany({
       where,
       orderBy: { takenAt: 'desc' },
+      take: limit > 0 ? limit : undefined,
+      skip: offset > 0 ? offset : undefined,
       include: { 
         tags: { include: { tag: true } }, 
         albums: { include: { album: true } } 

@@ -37,16 +37,16 @@ export default function MediaViewer({
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [shouldAutoScroll, setShouldAutoScroll] = useState(false)
-  const [imageDimensions, setImageDimensions] = useState<Record<string, {width: number, height: number}>>({})
-  const [imageRotations, setImageRotations] = useState<Record<string, number>>({}) // Track rotation for each image
   const ITEMS_PER_PAGE = 50
   const videoFiltersApplied = Boolean(filterTag || activeTag || activeAlbum?.id)
+  // Ensure when viewing a video, we only operate in videos mode for the sidebar/data
+  const effectiveMediaType: 'all' | 'photos' | 'videos' = currentMedia?.type === 'video' ? 'videos' : mediaType
+  const contextKey = `${effectiveMediaType}|${filterTag || ''}|${activeTag || ''}|${activeAlbum?.id ?? ''}`
+  const lastContextRef = useRef<string>('')
 
   // Load media in chunks for better performance
   const loadMoreMedia = useCallback(async (resetData = false) => {
-    if (loading || loadingMore) return
-
-    if (mediaType === 'videos' && !videoFiltersApplied) {
+    if (effectiveMediaType === 'videos' && !videoFiltersApplied) {
       setAllMedia([])
       setHasMore(false)
       setLoading(false)
@@ -56,25 +56,25 @@ export default function MediaViewer({
     
     const currentOffset = resetData ? 0 : allMedia.length
     const isInitialLoad = resetData || allMedia.length === 0
+    const pageSize = effectiveMediaType === 'videos' && activeAlbum?.id ? 500 : ITEMS_PER_PAGE
     
-    if (isInitialLoad) {
-      setLoading(true)
-    } else {
-      setLoadingMore(true)
-    }
-    
-    console.log('loadMoreMedia called:', { resetData, currentOffset, mediaType })
+    console.log('loadMoreMedia called:', { resetData, currentOffset, mediaType: effectiveMediaType })
     
     let newMedia: any[] = []
     
     try {
+      if (isInitialLoad) {
+        setLoading(true)
+      } else {
+        setLoadingMore(true)
+      }
       // Load photos if needed
-      if (mediaType === 'photos' || mediaType === 'all') {
+  if (effectiveMediaType === 'photos' || effectiveMediaType === 'all') {
         const photoParams = new URLSearchParams()
         if (filterTag) photoParams.set('tag', filterTag)
         if (activeTag) photoParams.set('tag', activeTag)
         if (activeAlbum?.id) photoParams.set('album_id', String(activeAlbum.id))
-        photoParams.set('limit', String(ITEMS_PER_PAGE))
+        photoParams.set('limit', String(pageSize))
         photoParams.set('offset', String(currentOffset))
 
         const photoUrl = '/api/photos?' + photoParams.toString()
@@ -92,13 +92,13 @@ export default function MediaViewer({
       }
 
       // Load videos if needed
-      if (mediaType === 'videos' || mediaType === 'all') {
+  if (effectiveMediaType === 'videos' || effectiveMediaType === 'all') {
         const videoParams = new URLSearchParams()
         if (filterTag) videoParams.set('tag', filterTag)
         if (activeTag) videoParams.set('tag', activeTag)
         // API expects albumId (camelCase)
         if (activeAlbum?.id) videoParams.set('albumId', String(activeAlbum.id))
-        videoParams.set('limit', String(ITEMS_PER_PAGE))
+        videoParams.set('limit', String(pageSize))
         videoParams.set('offset', String(currentOffset))
         videoParams.set('includeStreamUrls', 'true')
 
@@ -130,14 +130,11 @@ export default function MediaViewer({
           return updated
         })
       }
-      
-      // Update pagination state
-      setHasMore(newMedia.length > 0)
-      
+      setHasMore(newMedia.length === pageSize)
       console.log('Loaded media chunk:', { 
         newItems: newMedia.length,
         totalLoaded: resetData ? newMedia.length : allMedia.length + newMedia.length,
-        hasMore: newMedia.length > 0
+        hasMore: newMedia.length === pageSize
       })
     } catch (error) {
       console.error('Error loading media:', error)
@@ -145,14 +142,13 @@ export default function MediaViewer({
       setLoading(false)
       setLoadingMore(false)
     }
-  }, [loading, loadingMore, allMedia.length, filterTag, activeTag, activeAlbum?.id, mediaType, videoFiltersApplied])
+  }, [loading, loadingMore, allMedia.length, filterTag, activeTag, activeAlbum?.id, effectiveMediaType, videoFiltersApplied])
 
   // Load initial data ensuring current media is included
   const loadInitialDataWithCurrentMedia = useCallback(async () => {
-    if (mediaType === 'videos' && !videoFiltersApplied) {
+    if (effectiveMediaType === 'videos' && !videoFiltersApplied) {
       setAllMedia([])
       setHasMore(false)
-      setLoading(false)
       setShouldAutoScroll(false)
       return
     }
@@ -167,17 +163,18 @@ export default function MediaViewer({
     let foundCurrentMedia = false
     let attempts = 0
     const maxAttempts = 20 // Increased to load more data if needed
-    const chunkSize = 100 // Larger chunks to find the image faster
+    const chunkSize = effectiveMediaType === 'videos' && activeAlbum?.id ? 500 : 100 // Larger chunks to find the image faster
     
     try {
       // Keep loading chunks until we find the current media or hit max attempts
+      let lastChunkCount = 0
       while (!foundCurrentMedia && attempts < maxAttempts) {
         console.log(`Loading chunk ${attempts + 1}, offset: ${currentOffset}, chunkSize: ${chunkSize}`)
         
         let newMedia: any[] = []
         
         // Load photos if needed
-        if (mediaType === 'photos' || mediaType === 'all') {
+  if (effectiveMediaType === 'photos' || effectiveMediaType === 'all') {
           const photoParams = new URLSearchParams()
           if (filterTag) photoParams.set('tag', filterTag)
           if (activeTag) photoParams.set('tag', activeTag)
@@ -194,9 +191,10 @@ export default function MediaViewer({
             newMedia = [...newMedia, ...photosWithType]
           }
         }
+        lastChunkCount = newMedia.length
 
         // Load videos if needed
-        if (mediaType === 'videos' || mediaType === 'all') {
+  if (effectiveMediaType === 'videos' || effectiveMediaType === 'all') {
           const videoParams = new URLSearchParams()
           if (filterTag) videoParams.set('tag', filterTag)
           if (activeTag) videoParams.set('tag', activeTag)
@@ -252,7 +250,7 @@ export default function MediaViewer({
       }
       
       setAllMedia(allLoadedMedia)
-      setHasMore(allLoadedMedia.length > 0 && attempts < maxAttempts)
+      setHasMore(lastChunkCount === chunkSize)
       
       console.log('Initial load complete:', {
         totalLoaded: allLoadedMedia.length,
@@ -280,7 +278,7 @@ export default function MediaViewer({
     } finally {
       setLoading(false)
     }
-  }, [loading, currentMedia, filterTag, activeTag, activeAlbum?.id, mediaType, videoFiltersApplied])
+  }, [loading, currentMedia, filterTag, activeTag, activeAlbum?.id, effectiveMediaType, videoFiltersApplied])
 
   const scrollToCurrentMedia = () => {
     if (!scrollContainerRef.current) {
@@ -374,30 +372,6 @@ export default function MediaViewer({
     }
   }, [loading, loadingMore, hasMore, loadMoreMedia])
 
-  // Callback to handle when image dimensions are detected
-  const handleImageDimensions = (mediaId: number, mediaType: string, width: number, height: number) => {
-    const key = `${mediaType}-${mediaId}`
-    setImageDimensions(prev => ({
-      ...prev,
-      [key]: { width, height }
-    }))
-  }
-
-  // Handle rotation of images
-  const handleRotateImage = (mediaId: number, mediaType: string, e: React.MouseEvent) => {
-    e.stopPropagation() // Prevent thumbnail click
-    const key = `${mediaType}-${mediaId}`
-    setImageRotations(prev => {
-      const currentRotation = prev[key] || 0
-      const newRotation = (currentRotation + 90) % 360
-      console.log(`Rotating ${key}: ${currentRotation}° → ${newRotation}°`)
-      return {
-        ...prev,
-        [key]: newRotation
-      }
-    })
-  }
-
   const currentIndex = allMedia.findIndex(media => {
     const mediaId = media.id
     const mediaType = media.type
@@ -465,27 +439,28 @@ export default function MediaViewer({
   
   // Load media when component mounts or filters change (but NOT when currentMedia changes)
   useEffect(() => {
-    if (isOpen) {
-      // Reset tracking ref when opening or filters change
-      lastLoadedForMediaRef.current = null
-      
-      // Reset and load first chunk of media for the current context
-      console.log('MediaViewer loading media chunks for context:', { 
-        filterTag, 
-        activeTag, 
-        activeAlbum: activeAlbum?.name || activeAlbum?.id, 
-        mediaType
-      })
-      setAllMedia([])
-      setHasMore(true)
-      
-      // Enable auto-scroll for initial load from main gallery
+    if (!isOpen) return
+
+    const prevContext = lastContextRef.current
+    if (prevContext === contextKey && allMedia.length > 0) {
       setShouldAutoScroll(true)
-      
-      // Load enough data to include the current media
-      loadInitialDataWithCurrentMedia()
+      return
     }
-  }, [isOpen, filterTag, activeTag, activeAlbum?.id, mediaType]) // Removed currentMedia?.id to prevent constant refreshing
+
+    lastContextRef.current = contextKey
+    lastLoadedForMediaRef.current = null
+
+    console.log('MediaViewer loading media chunks for context:', { 
+      filterTag, 
+      activeTag, 
+      activeAlbum: activeAlbum?.name || activeAlbum?.id, 
+      mediaType: effectiveMediaType
+    })
+    setAllMedia([])
+    setHasMore(true)
+    setShouldAutoScroll(true)
+    loadInitialDataWithCurrentMedia()
+  }, [isOpen, contextKey, allMedia.length, filterTag, activeTag, activeAlbum?.id, effectiveMediaType, loadInitialDataWithCurrentMedia])
 
   // Handle when currentMedia changes to one not in loaded data (only on initial open)
   useEffect(() => {
@@ -507,12 +482,11 @@ export default function MediaViewer({
         
         lastLoadedForMediaRef.current = currentMediaKey
         setAllMedia([])
-        setHasMore(true)
         setShouldAutoScroll(true)
         loadInitialDataWithCurrentMedia()
       }
     }
-  }, [currentMedia?.id, currentMedia?.type, allMedia.length]) // Only react to media changes when we have data
+  }, [currentMedia?.id, currentMedia?.type, allMedia.length, loadInitialDataWithCurrentMedia]) // Only react to media changes when we have data
 
   // Separate effect to handle auto-scroll when media changes
   useEffect(() => {
@@ -642,7 +616,7 @@ export default function MediaViewer({
         </button>
 
         {/* Media content */}
-        <div className="flex-1 flex items-center justify-center p-4 min-h-0 overflow-hidden">
+        <div className="flex-1 flex items-center justify-center p-4 min-h-0">
           {displayedMedia?.type === 'video' ? (
             <VideoViewer 
               video={displayedMedia}
@@ -686,40 +660,6 @@ export default function MediaViewer({
               const isSelectedById = mediaId === currentId
               const isSelectedByIdAndType = mediaId === currentId && mediaType === currentType
               const isSelected = currentType ? isSelectedByIdAndType : isSelectedById
-              
-              // Detect orientation based on width/height (use client-side detected dimensions if available)
-              const dimensionKey = `${media.type}-${media.id}`
-              const detectedDimensions = imageDimensions[dimensionKey]
-              const width = detectedDimensions?.width || media.width || 0
-              const height = detectedDimensions?.height || media.height || 0
-              const isPortrait = height > width && width > 0 && height > 0 // Ensure both dimensions are valid
-              const isSquare = width > 0 && height > 0 && Math.abs(width - height) < Math.min(width, height) * 0.1 // Within 10% difference
-              
-              // Enhanced debug logging for orientation
-              if (index < 5 || isSelected) {
-                console.log(`Media ${index} orientation debug:`, {
-                  mediaId,
-                  mediaType,
-                  serverWidth: media.width,
-                  serverHeight: media.height,
-                  detectedWidth: detectedDimensions?.width,
-                  detectedHeight: detectedDimensions?.height,
-                  finalWidth: width,
-                  finalHeight: height,
-                  isPortrait,
-                  isSquare,
-                  aspectRatio: width > 0 ? (height / width).toFixed(2) : 'unknown',
-                  orientation: isPortrait ? 'PORTRAIT' : isSquare ? 'SQUARE' : 'LANDSCAPE',
-                  finalIsSelected: isSelected
-                })
-              }
-              
-              // Get rotation for this image
-              const key = `${media.type}-${media.id}`
-              const rotation = imageRotations[key] || 0
-              
-              console.log(`Rendering thumbnail ${key} with rotation: ${rotation}°`)
-              
               return (
                 <div
                   key={`${media.type}-${media.id}`}
@@ -736,29 +676,14 @@ export default function MediaViewer({
                   >
                     <LazyThumbnail 
                       item={media} 
-                      rotation={rotation}
-                      onImageLoad={(width, height) => handleImageDimensions(media.id, media.type, width, height)}
+                      rotation={0}
                     />
                   </div>
                   
-                  {/* Rotate button */}
-                  <button
-                    onClick={(e) => handleRotateImage(media.id, media.type, e)}
-                    className="absolute top-1 left-1 w-6 h-6 bg-black/70 hover:bg-black/90 rounded-full flex items-center justify-center text-white text-xs transition-all"
-                    title={`Rotate (currently ${rotation}°)`}
-                  >
-                    ↻
-                  </button>
                   {/* Debug indicator for selected item */}
                   {isSelected && (
                     <div className="absolute top-1 right-1 w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
                   )}
-                  {/* Enhanced orientation indicator for debugging */}
-                  <div className={`absolute bottom-1 left-1 w-3 h-3 rounded-full border border-white text-white text-xs flex items-center justify-center font-bold ${
-                    isPortrait ? 'bg-green-500' : isSquare ? 'bg-yellow-500' : 'bg-red-500'
-                  }`}>
-                    {isPortrait ? 'P' : isSquare ? 'S' : 'L'}
-                  </div>
                 </div>
               )
             })

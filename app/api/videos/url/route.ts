@@ -22,8 +22,10 @@ export async function GET(req: NextRequest) {
     }
 
     const body = await obj.Body.transformToByteArray()
+    const arrayBuffer = (body as Uint8Array).buffer as ArrayBuffer
+    const blob = new Blob([arrayBuffer], { type: obj.ContentType || 'video/mp4' })
     
-    return new NextResponse(Buffer.from(body), {
+    return new NextResponse(blob, {
       headers: {
         'Content-Type': obj.ContentType || 'video/mp4',
         'Content-Length': obj.ContentLength?.toString() || '',

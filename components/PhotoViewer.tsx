@@ -74,51 +74,6 @@ export default function PhotoViewer({
         />
       )}
 
-      {/* Photo metadata overlay */}
-      {(media?.tags?.length > 0 || (media?.lat && media?.lng)) && (
-        <div className="absolute bottom-4 left-4 right-4 bg-black/70 backdrop-blur-sm rounded-lg p-4 text-white">
-          <div className="mb-2">
-            <h3 className="font-medium text-lg mb-1">
-              {media?.keyOriginal?.split('/').pop() || `Photo ${media?.id}`}
-            </h3>
-            <p className="text-gray-300 text-sm">
-              {media?.width && media?.height && `${media.width} × ${media.height}`}
-              {media?.fileSize && ` • ${formatFileSize(media.fileSize)}`}
-            </p>
-          </div>
-          
-          {media?.tags?.length > 0 && (
-            <div className="mb-2">
-              <span className="text-gray-300 text-sm mr-2">Tags:</span>
-              <div className="flex gap-1 flex-wrap">
-                {media.tags.map((tag: any) => (
-                  <span key={tag.id} className="text-xs bg-blue-500/20 text-blue-300 rounded-full px-2 py-1 font-medium border border-blue-500/30">
-                    #{tag.name}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-          
-          {media?.lat && media?.lng && (
-            <div>
-              <span className="text-gray-300 text-sm mr-2">Location:</span>
-              <span className="text-white text-sm">
-                {media.lat.toFixed(6)}, {media.lng.toFixed(6)}
-              </span>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   )
-}
-
-// Helper function to format file size
-function formatFileSize(bytes: number): string {
-  if (!bytes) return ''
-  const kb = bytes / 1024
-  if (kb < 1024) return `${kb.toFixed(0)}KB`
-  const mb = kb / 1024
-  return `${mb.toFixed(1)}MB`
 }
