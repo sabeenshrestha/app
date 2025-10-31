@@ -10,8 +10,6 @@ interface VideoViewerProps {
   onNext?: () => void
   hasPrevious: boolean
   hasNext: boolean
-  currentIndex: number
-  totalCount: number
 }
 
 export default function VideoViewer({
@@ -19,11 +17,10 @@ export default function VideoViewer({
   onPrevious,
   onNext,
   hasPrevious,
-  hasNext,
-  currentIndex,
-  totalCount
+  hasNext
 }: VideoViewerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const [isMobileViewport, setIsMobileViewport] = useState(false)
   
   // Video player state
   const [isPlaying, setIsPlaying] = useState(false)
@@ -33,6 +30,13 @@ export default function VideoViewer({
   const [duration, setDuration] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [hasError, setHasError] = useState(false)
+
+  useEffect(() => {
+    const updateViewport = () => setIsMobileViewport(window.innerWidth < 768)
+    updateViewport()
+    window.addEventListener('resize', updateViewport)
+    return () => window.removeEventListener('resize', updateViewport)
+  }, [])
 
   // Helper function to get streaming URL
   const getStreamingUrl = (videoItem: any) => {
@@ -99,16 +103,37 @@ export default function VideoViewer({
     setCurrentTime(newTime)
   }
 
+  const handleCast = async () => {
+    if (typeof window === 'undefined' || !videoRef.current) return
+
+    const optimizer = (window as any).MobileVideoOptimizer
+    if (optimizer?.handleCastRequest) {
+      try {
+        await optimizer.handleCastRequest(videoRef.current)
+        return
+      } catch (error) {
+        console.error('Cast request failed:', error)
+      }
+    }
+
+    const fallbackSrc = videoRef.current.currentSrc || videoRef.current.src || videoRef.current.getAttribute('src')
+    if (fallbackSrc) {
+      window.open(fallbackSrc, '_blank', 'noopener,noreferrer')
+    }
+  }
+
   const toggleFullscreen = () => {
     if (!videoRef.current) return
 
     if (!isFullscreen) {
       if (videoRef.current.requestFullscreen) {
         videoRef.current.requestFullscreen()
+        setIsFullscreen(true)
       }
     } else {
       if (document.exitFullscreen) {
         document.exitFullscreen()
+        setIsFullscreen(false)
       }
     }
   }
@@ -181,13 +206,6 @@ export default function VideoViewer({
 
   return (
     <div className="flex-1 flex flex-col bg-black">
-      {/* Header */}
-      <div className="flex items-center justify-end p-4 bg-black border-b border-gray-800">
-        <span className="text-gray-400 text-sm">
-          {currentIndex + 1} of {totalCount}
-        </span>
-      </div>
-
       {/* Video display area */}
   <div className="flex-1 flex items-center justify-center relative min-h-0 overflow-hidden">
         {hasError ? (
@@ -272,13 +290,13 @@ export default function VideoViewer({
       {/* Video controls */}
       {!hasError && (
         <div className="p-4 bg-gray-900 border-t border-gray-800">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 flex-wrap md:flex-nowrap">
             {/* Play/Pause */}
             <button
               onClick={togglePlay}
-              className="text-white hover:text-blue-400 transition-colors"
+              className="flex items-center justify-center w-14 h-14 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all"
             >
-              {isPlaying ? <HiPause className="w-6 h-6" /> : <HiPlay className="w-6 h-6" />}
+              {isPlaying ? <HiPause className="w-7 h-7" /> : <HiPlay className="w-7 h-7 ml-1" />}
             </button>
 
             {/* Progress bar */}

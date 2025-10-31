@@ -38,6 +38,12 @@ export default function MediaViewer({
   const [hasMore, setHasMore] = useState(true)
   const [shouldAutoScroll, setShouldAutoScroll] = useState(false)
   const ITEMS_PER_PAGE = 50
+  const [isMobileViewport, setIsMobileViewport] = useState(false)
+  const pendingNavigationRef = useRef<'next' | null>(null)
+  const previousLengthRef = useRef(0)
+  const viewerRef = useRef<HTMLDivElement>(null)
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null)
+  const touchInProgressRef = useRef(false)
   // Ensure when viewing a video, we only operate in videos mode for the sidebar/data
   const effectiveMediaType: 'all' | 'photos' | 'videos' = currentMedia?.type === 'video' ? 'videos' : mediaType
   const contextKey = `${effectiveMediaType}|${filterTag || ''}|${activeTag || ''}|${activeAlbum?.id ?? ''}`
@@ -382,7 +388,7 @@ export default function MediaViewer({
   const resolvedCurrentMedia = currentIndex >= 0 ? allMedia[currentIndex] : null
   const displayedMedia = resolvedCurrentMedia || currentMedia
 
-  const goToPrevious = () => {
+  const goToPrevious = useCallback(() => {
     if (currentIndex > 0) {
       const prevMedia = allMedia[currentIndex - 1]
       console.log('Going to previous media via button:', prevMedia.id)
@@ -390,17 +396,22 @@ export default function MediaViewer({
       setShouldAutoScroll(true) // Enable auto-scroll for programmatic navigation
       onMediaChange(prevMedia)
     }
-  }
+  }, [allMedia, currentIndex, onMediaChange])
 
-  const goToNext = () => {
+  const goToNext = useCallback(async () => {
     if (currentIndex < allMedia.length - 1) {
       const nextMedia = allMedia[currentIndex + 1]
       console.log('Going to next media via button:', nextMedia.id)
       isManualClickRef.current = false // This is programmatic navigation
       setShouldAutoScroll(true) // Enable auto-scroll for programmatic navigation
       onMediaChange(nextMedia)
+    } else if (isMobileViewport && hasMore && !loadingMore) {
+      console.log('Reached end of loaded media on mobile, fetching more…')
+      pendingNavigationRef.current = 'next'
+      previousLengthRef.current = allMedia.length
+      await loadMoreMedia(false)
     }
-  }
+  }, [allMedia, currentIndex, isMobileViewport, hasMore, loadingMore, loadMoreMedia, onMediaChange])
 
   const handleThumbnailClick = (media: any) => {
     console.log('Thumbnail clicked, preventing auto-scroll:', media.id)
@@ -551,6 +562,86 @@ export default function MediaViewer({
   })
 
   // NOW SAFE TO HAVE CONDITIONAL RETURNS AFTER ALL HOOKS
+  useEffect(() => {
+    const updateViewport = () => setIsMobileViewport(window.innerWidth < 768)
+    updateViewport()
+    window.addEventListener('resize', updateViewport)
+    return () => window.removeEventListener('resize', updateViewport)
+  }, [])
+
+  useEffect(() => {
+    if (!isMobileViewport) return
+    const container = viewerRef.current
+    if (!container) return
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) return
+      const touch = event.touches[0]
+      touchStartRef.current = { x: touch.clientX, y: touch.clientY }
+      touchInProgressRef.current = true
+    }
+
+    const handleTouchMove = (event: TouchEvent) => {
+      if (!touchInProgressRef.current || !touchStartRef.current) return
+      const touch = event.touches[0]
+      const deltaX = Math.abs(touch.clientX - touchStartRef.current.x)
+      const deltaY = Math.abs(touch.clientY - touchStartRef.current.y)
+      if (deltaX > deltaY && deltaX > 50) {
+        // horizontal gesture - cancel swipe recognition
+        touchInProgressRef.current = false
+        touchStartRef.current = null
+      }
+    }
+
+    const handleTouchEnd = (event: TouchEvent) => {
+      if (!touchInProgressRef.current || !touchStartRef.current) return
+      const touch = event.changedTouches[0]
+      const deltaY = touch.clientY - touchStartRef.current.y
+      const deltaX = Math.abs(touch.clientX - touchStartRef.current.x)
+
+      const VERTICAL_THRESHOLD = 90
+      const HORIZONTAL_LIMIT = 60
+
+      if (Math.abs(deltaY) >= VERTICAL_THRESHOLD && deltaX <= HORIZONTAL_LIMIT) {
+        if (deltaY > 0) {
+          goToPrevious()
+        } else {
+          goToNext()
+        }
+      }
+
+      touchInProgressRef.current = false
+      touchStartRef.current = null
+    }
+
+    container.addEventListener('touchstart', handleTouchStart, { passive: true })
+    container.addEventListener('touchmove', handleTouchMove, { passive: true })
+    container.addEventListener('touchend', handleTouchEnd)
+
+    return () => {
+      container.removeEventListener('touchstart', handleTouchStart)
+      container.removeEventListener('touchmove', handleTouchMove)
+      container.removeEventListener('touchend', handleTouchEnd)
+    }
+  }, [goToNext, goToPrevious, isMobileViewport])
+
+  useEffect(() => {
+    if (pendingNavigationRef.current === 'next') {
+      if (allMedia.length > previousLengthRef.current) {
+        const nextItem = allMedia[previousLengthRef.current]
+        if (nextItem) {
+          console.log('Auto-advancing to newly loaded media:', nextItem.id)
+          isManualClickRef.current = false
+          setShouldAutoScroll(true)
+          onMediaChange(nextItem)
+        }
+        pendingNavigationRef.current = null
+      } else if (!hasMore || !loadingMore) {
+        pendingNavigationRef.current = null
+      }
+    }
+  }, [allMedia, hasMore, loadingMore, onMediaChange])
+
   if (!isOpen) {
     return null
   }
@@ -564,25 +655,23 @@ export default function MediaViewer({
       className="fixed inset-0 bg-black z-50 flex" 
       onKeyDown={handleKeyDown}
       tabIndex={-1}
+      ref={viewerRef}
     >
       {/* Main content area */}
       <div className="flex-1 flex flex-col relative">
         {/* Header with close button */}
-        <div className="flex justify-between items-center p-4 bg-black/80 relative z-20">
-          <div className="flex items-center space-x-4">
-            <span className="text-white text-sm">
-              {currentIndex + 1} of {allMedia.length}{hasMore ? '+' : ''}
-            </span>
-          </div>
+        <div className="flex items-center p-4 bg-black/80 relative z-20">
+          <div className="flex-1 md:hidden" />
           <button
             onClick={onClose}
-            className="p-2 rounded-full bg-white/10 hover:bg-white/20"
+            className="ml-auto p-2 rounded-full bg-white/10 hover:bg-white/20"
           >
             <HiX className="w-6 h-6 text-white" />
           </button>
         </div>
 
-        {/* Navigation arrows - positioned absolutely over the content */}
+        {/* Navigation arrows */}
+        <div className="hidden md:block">
         <button
           onClick={goToPrevious}
           disabled={currentIndex <= 0}
@@ -593,11 +682,12 @@ export default function MediaViewer({
         
         <button
           onClick={goToNext}
-          disabled={currentIndex >= allMedia.length - 1}
-          className="absolute right-[280px] top-1/2 transform -translate-y-1/2 p-3 rounded-full bg-black/60 hover:bg-black/80 disabled:opacity-30 disabled:cursor-not-allowed z-30 transition-all"
+          disabled={currentIndex >= allMedia.length - 1 && (!isMobileViewport || !hasMore)}
+          className="absolute top-1/2 transform -translate-y-1/2 p-3 rounded-full bg-black/60 hover:bg-black/80 disabled:opacity-30 disabled:cursor-not-allowed z-30 transition-all right-4 lg:right-[280px]"
         >
           <HiChevronRight className="w-8 h-8 text-white" />
         </button>
+        </div>
 
         {/* Media content */}
         <div className="flex-1 flex items-center justify-center p-4 min-h-0">
@@ -607,9 +697,7 @@ export default function MediaViewer({
               onPrevious={goToPrevious}
               onNext={goToNext}
               hasPrevious={currentIndex > 0}
-              hasNext={currentIndex < allMedia.length - 1}
-              currentIndex={currentIndex}
-              totalCount={allMedia.length}
+              hasNext={currentIndex < allMedia.length - 1 || (isMobileViewport && hasMore)}
             />
           ) : (
             displayedMedia && <PhotoViewer media={displayedMedia} />
@@ -618,7 +706,7 @@ export default function MediaViewer({
       </div>
 
       {/* Right sidebar with thumbnails */}
-      <div className="w-64 bg-gray-900 flex flex-col">
+      <div className="hidden md:flex w-64 bg-gray-900 flex-col">
         <div className="p-4 border-b border-gray-700">
           <h3 className="text-white font-medium">
             Media ({allMedia.length}{hasMore ? '+' : ''})
