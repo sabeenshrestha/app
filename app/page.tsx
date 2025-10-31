@@ -1,19 +1,50 @@
 'use client'
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
-import { HiPhotograph, HiVideoCamera, HiViewGrid, HiRefresh, HiCheck, HiCog, HiCollection, HiPlus, HiTag } from 'react-icons/hi'
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { HiPhotograph, HiVideoCamera, HiRefresh, HiCheck, HiCog, HiCollection, HiTag, HiX, HiPlus } from 'react-icons/hi'
 import { BiLoaderAlt } from 'react-icons/bi'
-import { MdPhoto, MdMovie, MdGridView } from 'react-icons/md'
+import { MdPhoto, MdMovie } from 'react-icons/md'
 import AlbumSidebar from '@/components/AlbumSidebar'
 import Toolbar from '@/components/Toolbar'
-import Uploader from '@/components/Uploader'
 import Gallery from '@/components/Gallery'
-import MediaViewer from '../components/MediaViewer'
+import MediaViewer from '@/components/MediaViewer'
 import TagModal from '@/components/TagModal'
 import UntagModal from '@/components/UntagModal'
 import TagManagement from '@/components/TagManagement'
 import Configuration from '@/components/Configuration'
 
-export default function Page(){
+const ITEMS_PER_PAGE = 20
+
+function createThrottle<T extends (...args: any[]) => void>(fn: T, delay: number) {
+  let timeoutId: ReturnType<typeof setTimeout> | null = null
+  let lastRun = 0
+
+  return (...args: Parameters<T>) => {
+    const now = Date.now()
+    const remaining = delay - (now - lastRun)
+
+    if (remaining <= 0) {
+      if (timeoutId) {
+        clearTimeout(timeoutId)
+        timeoutId = null
+      }
+      lastRun = now
+      fn(...args)
+    } else {
+      if (timeoutId) {
+        clearTimeout(timeoutId)
+      }
+      timeoutId = setTimeout(() => {
+        lastRun = Date.now()
+        fn(...args)
+      }, remaining)
+    }
+  }
+}
+
+export default function Page() {
+  const [mediaType, setMediaType] = useState<'photos' | 'videos'>('photos')
+  const [currentMedia, setCurrentMedia] = useState<any | null>(null)
   const [media, setMedia] = useState<any[]>([])
   const [totalCounts, setTotalCounts] = useState({ photos: 0, videos: 0 })
   const [loading, setLoading] = useState(false)
@@ -26,239 +57,282 @@ export default function Page(){
   const [activeAlbum, setActiveAlbum] = useState<any | null>(null)
   const [filterTag, setFilterTag] = useState('')
   const [activeTag, setActiveTag] = useState<string | null>(null)
-  const [mediaType, setMediaType] = useState<'photos' | 'videos'>('photos')
-  
-  // Media viewer state (replaces video player state)
-  const [currentMedia, setCurrentMedia] = useState<any | null>(null)
   const [isMediaViewerOpen, setIsMediaViewerOpen] = useState(false)
-  
-  // Tag modal state
   const [isTagModalOpen, setIsTagModalOpen] = useState(false)
   const [isUntagModalOpen, setIsUntagModalOpen] = useState(false)
-  
-  // Tag management state
   const [showTagManagement, setShowTagManagement] = useState(false)
-  
-  // Active section state (albums, tags, or config)
   const [activeSection, setActiveSection] = useState<'albums' | 'tags' | 'config'>('albums')
-  
-  // Ref for scrollable container
+
   const scrollContainerRef = useRef<HTMLDivElement>(null)
+  const mediaRef = useRef<any[]>([])
+  const offsetRef = useRef(0)
+  const loadingRef = useRef(false)
+  const loadingMoreRef = useRef(false)
+  const hasMoreRef = useRef(true)
+  const refreshRef = useRef<null | ((append?: boolean) => Promise<void>)>(null)
 
-  const selectedMedia = media.filter(item => selected.has(item.id))
-  const ITEMS_PER_PAGE = 20
-  const hasVideoFilter = Boolean(filterTag || activeTag || activeAlbum?.id)
-
-  const refresh = useCallback(async (append = false) => {
-    if (!append) {
-      setLoading(true)
-      setCurrentOffset(0)
-      setMedia([])
-    } else {
-      setLoadingMore(true)
-    }
-    
-    const offset = append ? currentOffset : 0
-    let allMedia: any[] = append ? [...media] : []
-    
-    try {
-      // Get counts first with the fast stats API
-      if (!append) {
-        const statsUrl = '/api/stats' + (filterTag || activeTag || activeAlbum?.id ? `?${new URLSearchParams({
-          ...(filterTag && { tag: filterTag }),
-          ...(activeTag && { tag: activeTag }),
-          ...(activeAlbum?.id && { album_id: String(activeAlbum.id) })
-        })}` : '')
-        
-        const statsResponse = await fetch(statsUrl)
-        if (statsResponse.ok) {
-          const stats = await statsResponse.json()
-          setTotalCounts({ photos: stats.photos, videos: stats.videos })
-        }
-      }
-      
-      // Load actual data based on selected media type with pagination
-      let hasMorePhotos = false
-      if (mediaType === 'photos') {
-        const photoParams = new URLSearchParams({
-          limit: String(ITEMS_PER_PAGE),
-          offset: String(offset),
-          ...(filterTag && { tag: filterTag }),
-          ...(activeTag && { tag: activeTag }),
-          ...(activeAlbum?.id && { album_id: String(activeAlbum.id) })
-        })
-        
-        const photoUrl = '/api/photos?' + photoParams.toString()
-        console.log('Fetching photos from:', photoUrl)
-        
-        const photoResponse = await fetch(photoUrl)
-        if (photoResponse.ok) {
-          const photos = await photoResponse.json()
-          const newPhotos = photos.map((p: any) => ({ ...p, type: 'photo' }))
-          allMedia = [...allMedia, ...newPhotos]
-          hasMorePhotos = photos.length === ITEMS_PER_PAGE // If we got the full page, there might be more
-          console.log('Loaded photos:', newPhotos.length, 'hasMore:', hasMorePhotos)
-        } else {
-          console.error('Failed to fetch photos:', photoResponse.status)
-        }
-      }
-      
-      let hasMoreVideos = false
-      if (mediaType === 'videos') {
-        if (!hasVideoFilter) {
-          allMedia = []
-          setHasMore(false)
-          setMedia(allMedia)
-          setCurrentOffset(0)
-          return
-        }
-
-        const videoUrl = '/api/videos?' + new URLSearchParams({
-          ...(filterTag && { tag: filterTag }),
-          ...(activeTag && { tag: activeTag }),
-          // API expects albumId (camelCase)
-          ...(activeAlbum?.id && { albumId: String(activeAlbum.id) }),
-          limit: String(ITEMS_PER_PAGE),
-          offset: String(offset),
-          includeStreamUrls: 'false'  // Don't include streaming URLs for listing
-        })
-        
-        const videoResponse = await fetch(videoUrl)
-        if (videoResponse.ok) {
-          const videos = await videoResponse.json()
-          const newVideos = videos.map((v: any) => ({ ...v, type: 'video' }))
-          allMedia = [...allMedia, ...newVideos]
-          hasMoreVideos = videos.length === ITEMS_PER_PAGE
-        }
-      }
-      
-      // Set hasMore based on media type
-      if (mediaType === 'photos') {
-        setHasMore(hasMorePhotos)
-      } else if (mediaType === 'videos') {
-        setHasMore(hasMoreVideos)
-      }
-      
-      // Sort by creation date
-      allMedia.sort((a, b) => new Date(b.created_at || b.createdAt || 0).getTime() - new Date(a.created_at || a.createdAt || 0).getTime())
-      
-      setMedia(allMedia)
-      setCurrentOffset(offset + ITEMS_PER_PAGE)
-    } catch (error) {
-      console.error('Failed to refresh media:', error)
-    } finally {
-      setLoading(false)
-      setLoadingMore(false)
-    }
-  }, [filterTag, activeTag, activeAlbum, mediaType, currentOffset, media, hasVideoFilter])
-
-  const loadMore = useCallback(() => {
-    if (!loadingMore && hasMore) {
-      console.log('Loading more content...', { loadingMore, hasMore, mediaLength: media.length })
-      refresh(true)
-    } else {
-      console.log('Cannot load more:', { loadingMore, hasMore, mediaLength: media.length })
-    }
-  }, [loadingMore, hasMore, refresh, media.length])
-
-  // Infinite scroll functionality
   useEffect(() => {
-    if (showTagManagement) return // Don't set up scroll listener in tag management
+    mediaRef.current = media
+  }, [media])
 
-    const handleScroll = (e?: Event) => {
-      let scrollTop: number, clientHeight: number, scrollHeight: number
-      
-      if (e && e.target) {
-        // Container scroll
-        const target = e.target as HTMLElement
-        scrollTop = target.scrollTop
-        clientHeight = target.clientHeight
-        scrollHeight = target.scrollHeight
+  useEffect(() => {
+    offsetRef.current = currentOffset
+  }, [currentOffset])
+
+  useEffect(() => {
+    loadingRef.current = loading
+  }, [loading])
+
+  useEffect(() => {
+    loadingMoreRef.current = loadingMore
+  }, [loadingMore])
+
+  useEffect(() => {
+    hasMoreRef.current = hasMore
+  }, [hasMore])
+
+  const selectedMedia = useMemo(
+    () => media.filter(item => selected.has(item.id)),
+    [media, selected]
+  )
+
+  const selectedCount = selected.size
+  const totalVisibleCount = media.length
+  const photoAlbums = useMemo(() => albums.filter(album => album.photoCount > 0), [albums])
+  const videoAlbums = useMemo(() => albums.filter(album => album.videoCount > 0), [albums])
+
+  const libraryDescription = useMemo(() => {
+    const mediaLabel = mediaType === 'videos' ? 'Videos' : 'Photos'
+    if (activeAlbum) {
+      return `${mediaLabel} from ${activeAlbum.title} album`
+    }
+    if (activeTag) {
+      return `${mediaLabel} tagged with "${activeTag}"`
+    }
+    if (filterTag) {
+      return `${mediaLabel} matching "${filterTag}"`
+    }
+    return `All ${mediaType} in your collection`
+  }, [mediaType, activeAlbum, activeTag, filterTag])
+
+  const emptyStateMessage = useMemo(() => {
+    const noun = mediaType === 'videos' ? 'videos' : 'photos'
+    if (filterTag) {
+      return `No ${noun} found for "${filterTag}".`
+    }
+    if (activeTag) {
+      return `No ${noun} tagged with "${activeTag}".`
+    }
+    if (activeAlbum) {
+      return `No ${noun} in this album.`
+    }
+    return `Upload some ${noun} to get started!`
+  }, [mediaType, activeAlbum, activeTag, filterTag])
+
+  const reloadTags = useCallback(async () => {
+    try {
+      const response = await fetch('/api/tags')
+      if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+        setTags(await response.json())
+      }
+    } catch (error) {
+      console.error('Failed to load tags:', error)
+    }
+  }, [])
+
+  const reloadAlbums = useCallback(async () => {
+    try {
+      const response = await fetch('/api/albums/stats')
+      if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+        setAlbums(await response.json())
+      }
+    } catch (error) {
+      console.error('Failed to load albums:', error)
+    }
+  }, [])
+
+  const refresh = useCallback(
+    async (append = false) => {
+      if (append) {
+        if (loadingRef.current || loadingMoreRef.current || !hasMoreRef.current) return
+        setLoadingMore(true)
+        loadingMoreRef.current = true
       } else {
-        // Window scroll fallback
-        scrollTop = window.pageYOffset || document.documentElement.scrollTop
-        clientHeight = window.innerHeight
-        scrollHeight = document.documentElement.offsetHeight
+        setLoading(true)
+        loadingRef.current = true
+        setHasMore(true)
+        hasMoreRef.current = true
+        offsetRef.current = 0
+        setCurrentOffset(0)
+        setMedia([])
+        mediaRef.current = []
       }
 
-      const distanceFromBottom = scrollHeight - (scrollTop + clientHeight)
+      const offset = append ? offsetRef.current : 0
+      let allMedia: any[] = append ? [...mediaRef.current] : []
 
-      // Load more when user is within 200px of the bottom
-      if (distanceFromBottom <= 200 && hasMore && !loadingMore) {
-        console.log('Scroll trigger:', { 
-          scrollTop, 
-          clientHeight, 
-          scrollHeight, 
-          distanceFromBottom,
-          hasMore,
-          loadingMore
-        })
-        loadMore()
+      try {
+        if (!append) {
+          const statsParams =
+            filterTag || activeTag || activeAlbum?.id
+              ? new URLSearchParams({
+                  ...(filterTag && { tag: filterTag }),
+                  ...(activeTag && { tag: activeTag }),
+                  ...(activeAlbum?.id && { album_id: String(activeAlbum.id) })
+                }).toString()
+              : ''
+          const statsUrl = statsParams ? `/api/stats?${statsParams}` : '/api/stats'
+          const statsResponse = await fetch(statsUrl)
+          if (statsResponse.ok && statsResponse.headers.get('content-type')?.includes('application/json')) {
+            const stats = await statsResponse.json()
+            setTotalCounts({
+              photos: stats.photos ?? 0,
+              videos: stats.videos ?? 0
+            })
+          } else {
+            window.location.href = '/login'
+            return
+          }
+        }
+
+        let hasMorePhotos = false
+        let hasMoreVideos = false
+
+        if (mediaType === 'photos') {
+          const photoParams = new URLSearchParams({
+            limit: String(ITEMS_PER_PAGE),
+            offset: String(offset),
+            ...(filterTag && { tag: filterTag }),
+            ...(activeTag && { tag: activeTag }),
+            ...(activeAlbum?.id && { album_id: String(activeAlbum.id) })
+          })
+          const photoResponse = await fetch(`/api/photos?${photoParams.toString()}`)
+          if (photoResponse.ok && photoResponse.headers.get('content-type')?.includes('application/json')) {
+            const photos = await photoResponse.json()
+            const newPhotos = photos.map((p: any) => ({ ...p, type: 'photo' }))
+            allMedia = append ? [...allMedia, ...newPhotos] : newPhotos
+            hasMorePhotos = newPhotos.length === ITEMS_PER_PAGE
+          } else {
+            window.location.href = '/login'
+            return
+          }
+        }
+
+        if (mediaType === 'videos') {
+          const videoParams = new URLSearchParams({
+            limit: String(ITEMS_PER_PAGE),
+            offset: String(offset),
+            includeStreamUrls: 'false'
+          })
+          if (filterTag) videoParams.set('tag', filterTag)
+          if (activeTag) videoParams.set('tag', activeTag)
+          if (activeAlbum?.id) videoParams.set('albumId', String(activeAlbum.id))
+
+          const videoResponse = await fetch(`/api/videos?${videoParams.toString()}`)
+          if (videoResponse.ok && videoResponse.headers.get('content-type')?.includes('application/json')) {
+            const videos = await videoResponse.json()
+            const newVideos = videos.map((v: any) => ({ ...v, type: 'video' }))
+            allMedia = append ? [...allMedia, ...newVideos] : newVideos
+            hasMoreVideos = newVideos.length === ITEMS_PER_PAGE
+          } else {
+            window.location.href = '/login'
+            return
+          }
+        }
+
+        const hasMoreForType = mediaType === 'videos' ? hasMoreVideos : hasMorePhotos
+        setHasMore(hasMoreForType)
+        hasMoreRef.current = hasMoreForType
+
+        setMedia(allMedia)
+        mediaRef.current = allMedia
+
+        if (hasMoreForType) {
+          const nextOffset = offset + ITEMS_PER_PAGE
+          offsetRef.current = nextOffset
+          setCurrentOffset(nextOffset)
+        } else {
+          offsetRef.current = allMedia.length
+          setCurrentOffset(allMedia.length)
+        }
+      } catch (error) {
+        console.error('Failed to refresh media:', error)
+      } finally {
+        setLoading(false)
+        loadingRef.current = false
+        setLoadingMore(false)
+        loadingMoreRef.current = false
+      }
+    },
+    [activeAlbum, activeTag, filterTag, mediaType]
+  )
+
+  refreshRef.current = refresh
+
+  useEffect(() => {
+    let isMounted = true
+
+    const bootstrap = async () => {
+      try {
+        await reloadTags()
+        if (!isMounted) return
+        await reloadAlbums()
+        if (!isMounted) return
+        await refreshRef.current?.(false)
+      } catch (error) {
+        console.error('Failed to bootstrap data:', error)
       }
     }
 
-    const throttledHandleScroll = throttle(handleScroll, 200)
-    
-    // Use ref to get the scrollable container
-    const scrollContainer = scrollContainerRef.current
-    
-    if (scrollContainer) {
-      scrollContainer.addEventListener('scroll', throttledHandleScroll)
-      console.log('Attached scroll listener to container via ref')
-      
-      return () => {
-        scrollContainer.removeEventListener('scroll', throttledHandleScroll)
-      }
+    bootstrap()
+
+    return () => {
+      isMounted = false
+    }
+  }, [reloadTags, reloadAlbums])
+
+  useEffect(() => {
+    refresh()
+  }, [refresh])
+
+  const handleScroll = useCallback(() => {
+    if (loadingRef.current || loadingMoreRef.current || !hasMoreRef.current) return
+
+    const container = scrollContainerRef.current
+    const scrollTop = container ? container.scrollTop : window.scrollY
+    const scrollHeight = container ? container.scrollHeight : document.documentElement.scrollHeight
+    const clientHeight = container ? container.clientHeight : window.innerHeight
+
+    if (scrollHeight - (scrollTop + clientHeight) < 400) {
+      refresh(true)
+    }
+  }, [refresh])
+
+  useEffect(() => {
+    const container = scrollContainerRef.current
+    const throttled = createThrottle(handleScroll, 200)
+
+    if (container) {
+      container.addEventListener('scroll', throttled)
     } else {
-      // Fallback to window scroll
-      const windowScrollHandler = () => throttledHandleScroll()
-      window.addEventListener('scroll', windowScrollHandler)
-      console.log('Attached scroll listener to window (fallback)')
-      
-      return () => {
-        window.removeEventListener('scroll', windowScrollHandler)
-      }
+      window.addEventListener('scroll', throttled)
     }
-  }, [loadMore, showTagManagement, hasMore, loadingMore])
 
-  // Throttle function to limit scroll event frequency
-  const throttle = (func: Function, delay: number) => {
-    let timeoutId: NodeJS.Timeout
-    let lastExecTime = 0
-    return function (this: any, ...args: any[]) {
-      const currentTime = Date.now()
-      
-      if (currentTime - lastExecTime > delay) {
-        func.apply(this, args)
-        lastExecTime = currentTime
+    return () => {
+      if (container) {
+        container.removeEventListener('scroll', throttled)
       } else {
-        clearTimeout(timeoutId)
-        timeoutId = setTimeout(() => {
-          func.apply(this, args)
-          lastExecTime = Date.now()
-        }, delay - (currentTime - lastExecTime))
+        window.removeEventListener('scroll', throttled)
       }
     }
-  }
+  }, [handleScroll])
 
-  useEffect(() => { (async () => {
-    setTags(await fetch('/api/tags').then(r=>r.json()))
-    setAlbums(await fetch('/api/albums/stats').then(r=>r.json()))
-    await refresh()
-  })() }, [])
-
-  useEffect(() => { refresh() }, [filterTag, activeAlbum, activeTag, mediaType])
-
-  // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ctrl+A or Cmd+A to select all
       if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
         e.preventDefault()
-        const allIds = new Set(media.map(item => item.id))
-        setSelected(allIds)
+        setSelected(new Set(media.map(item => item.id)))
       }
-      // Escape to deselect all
       if (e.key === 'Escape') {
         setSelected(new Set())
       }
@@ -268,68 +342,25 @@ export default function Page(){
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [media])
 
-  const onUpload = async (files: File[], tagCsv: string, albumTitle: string) => {
-    const fd = new FormData()
-    files.forEach(f => fd.append('files', f))
-    if (tagCsv) fd.append('tag_names', tagCsv)
-    if (albumTitle) fd.append('album_title', albumTitle)
-    await fetch('/api/photos', { method: 'POST', body: fd })
-    await refresh()
-  }
-
-  const onDelete = async () => {
-    if (selected.size === 0) return
-    
-    // Group selected items by type
-    const selectedPhotos = media.filter(item => selected.has(item.id) && item.type === 'photo').map(item => item.id)
-    const selectedVideos = media.filter(item => selected.has(item.id) && item.type === 'video').map(item => item.id)
-    
-    // Delete photos and videos separately
-    if (selectedPhotos.length > 0) {
-      await fetch('/api/photos', { method: 'DELETE', body: JSON.stringify(selectedPhotos) })
+  const handleSelectAlbum = (album: any | null) => {
+    let nextAlbum = album
+    if (album && activeAlbum?.id === album.id) {
+      nextAlbum = null
     }
-    if (selectedVideos.length > 0) {
-      await fetch('/api/videos', { method: 'DELETE', body: JSON.stringify(selectedVideos) })
-    }
-    
-    setSelected(new Set())
-    await refresh()
+    setActiveAlbum(nextAlbum)
+    setActiveTag(null)
+    setFilterTag('')
+    setActiveSection('albums')
   }
 
-  const onSelectNone = () => {
-    setSelected(new Set())
+  const handleSelectTag = (tagName: string | null) => {
+    setActiveTag(tagName)
+    setActiveAlbum(null)
+    setFilterTag('')
+    setActiveSection('tags')
   }
 
-  const onSelectAll = () => {
-    const allIds = new Set(media.map(item => item.id))
-    setSelected(allIds)
-  }
-
-  const onCreateAlbum = async (title: string) => {
-    if (!title.trim()) return
-    const a = await fetch(`/api/albums?title=${encodeURIComponent(title)}`, { method: 'POST' }).then(r=>r.json())
-    // Refresh albums with stats
-    const updatedAlbums = await fetch('/api/albums/stats').then(r=>r.json())
-    setAlbums(updatedAlbums)
-  }
-
-  const handleCreateAlbum = () => {
-    const title = prompt('Enter album name:')
-    if (title && title.trim()) {
-      onCreateAlbum(title.trim())
-    }
-  }
-
-  // Media viewer functions (replaces video player functions)
   const handleMediaClick = (mediaItem: any) => {
-    console.log('Media clicked:', { 
-      id: mediaItem.id, 
-      type: mediaItem.type,
-      filterTag, 
-      activeTag, 
-      activeAlbum: activeAlbum?.name || activeAlbum?.id,
-      mediaType
-    })
     setCurrentMedia(mediaItem)
     setIsMediaViewerOpen(true)
   }
@@ -343,7 +374,6 @@ export default function Page(){
     setCurrentMedia(mediaItem)
   }
 
-  // Tag functions
   const handleApplyTagClick = () => {
     if (selected.size > 0) {
       setIsTagModalOpen(true)
@@ -358,14 +388,13 @@ export default function Page(){
 
   const handleApplyTag = async (tagName: string) => {
     try {
-      const selectedPhotos = Array.from(selected).filter(id => 
+      const selectedPhotos = Array.from(selected).filter(id =>
         media.find(item => item.id === id && item.type === 'photo')
       )
-      const selectedVideos = Array.from(selected).filter(id => 
+      const selectedVideos = Array.from(selected).filter(id =>
         media.find(item => item.id === id && item.type === 'video')
       )
 
-      // Apply tags to photos
       if (selectedPhotos.length > 0) {
         await fetch('/api/tags', {
           method: 'POST',
@@ -378,7 +407,6 @@ export default function Page(){
         })
       }
 
-      // Apply tags to videos
       if (selectedVideos.length > 0) {
         await fetch('/api/tags', {
           method: 'POST',
@@ -391,8 +419,7 @@ export default function Page(){
         })
       }
 
-      // Refresh data and tags
-      setTags(await fetch('/api/tags').then(r => r.json()))
+      await reloadTags()
       await refresh()
       setSelected(new Set())
     } catch (error) {
@@ -403,14 +430,13 @@ export default function Page(){
 
   const handleRemoveTag = async (tagName: string) => {
     try {
-      const selectedPhotos = Array.from(selected).filter(id => 
+      const selectedPhotos = Array.from(selected).filter(id =>
         media.find(item => item.id === id && item.type === 'photo')
       )
-      const selectedVideos = Array.from(selected).filter(id => 
+      const selectedVideos = Array.from(selected).filter(id =>
         media.find(item => item.id === id && item.type === 'video')
       )
 
-      // Remove tags from photos
       if (selectedPhotos.length > 0) {
         await fetch('/api/tags', {
           method: 'DELETE',
@@ -423,7 +449,6 @@ export default function Page(){
         })
       }
 
-      // Remove tags from videos
       if (selectedVideos.length > 0) {
         await fetch('/api/tags', {
           method: 'DELETE',
@@ -436,8 +461,7 @@ export default function Page(){
         })
       }
 
-      // Refresh data and tags
-      setTags(await fetch('/api/tags').then(r => r.json()))
+      await reloadTags()
       await refresh()
       setSelected(new Set())
     } catch (error) {
@@ -446,263 +470,318 @@ export default function Page(){
     }
   }
 
-  const handleSelectTag = (tagName: string | null) => {
-    setActiveTag(tagName)
-    setActiveAlbum(null) // Clear album selection when selecting tag
-    setFilterTag('') // Clear filter tag when selecting from sidebar
-  }
-
-  const handleSelectAlbum = (album: any) => {
-    setActiveAlbum(album)
-    setActiveTag(null) // Clear tag selection when selecting album
-  }
-
   const onAddToAlbum = async (albumId: number) => {
     if (selected.size === 0) return
-    await fetch('/api/albums', { method: 'PUT', body: JSON.stringify({ albumId, photoIds: Array.from(selected) }) })
+    await fetch('/api/albums', {
+      method: 'PUT',
+      body: JSON.stringify({ albumId, photoIds: Array.from(selected) })
+    })
     setSelected(new Set())
+    await reloadAlbums()
     await refresh()
   }
 
+  const onDelete = async () => {
+    if (selected.size === 0) return
 
+    const selectedPhotos = media
+      .filter(item => selected.has(item.id) && item.type === 'photo')
+      .map(item => item.id)
+    const selectedVideos = media
+      .filter(item => selected.has(item.id) && item.type === 'video')
+      .map(item => item.id)
 
-  return (
-    <div className="h-screen flex bg-gray-100">
-      {/* Sidebar */}
-      <div className="w-64 bg-white shadow-lg border-r border-gray-200 flex flex-col">
-        <AlbumSidebar 
-          albums={albums} 
-          active={activeAlbum} 
-          onSelect={handleSelectAlbum} 
-          onCreate={(title) => console.log('Create album:', title)} 
-          mediaType={mediaType}
-          tags={tags}
-          activeTag={activeTag}
-          onSelectTag={handleSelectTag}
-          onManageTags={() => setShowTagManagement(true)}
-          activeSection={activeSection}
-          onSetActiveSection={setActiveSection}
-        />
-      </div>
-      
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col">
-        {/* Header */}
-        <div className="bg-white shadow-sm border-b border-gray-200 p-4 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <h1 className="text-xl font-semibold text-gray-900">
-              {showTagManagement ? 'Tag Management' : activeSection === 'config' ? 'Configuration' : 'Media Gallery'}
-            </h1>
-            {!showTagManagement && activeSection !== 'config' && (
-              <div className="flex items-center gap-2 bg-gray-100 rounded-lg p-1">
-                <button 
-                  onClick={() => setMediaType('photos')}
-                  className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
-                    mediaType === 'photos' 
-                      ? 'bg-white shadow text-green-600 font-medium' 
-                      : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  <MdPhoto className="w-4 h-4" />
-                  Photos ({totalCounts.photos})
-                </button>
-                <button 
-                  onClick={() => setMediaType('videos')}
-                  className={`px-3 py-1 rounded text-sm flex items-center gap-2 transition-colors ${
-                    mediaType === 'videos' 
-                      ? 'bg-white shadow text-purple-600 font-medium' 
-                      : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  <MdMovie className="w-4 h-4" />
-                  Videos ({totalCounts.videos})
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="flex items-center gap-3">
-            {showTagManagement && (
-              <button
-                onClick={() => setShowTagManagement(false)}
-                className="px-4 py-2 rounded-lg flex items-center gap-2 text-sm font-medium bg-blue-100 text-blue-700 hover:bg-blue-200 transition-colors"
-              >
-                Back to Gallery
-              </button>
-            )}
-            {loading && (
-              <div className="flex items-center gap-2 text-sm text-gray-500">
-                <BiLoaderAlt className="w-4 h-4 animate-spin" />
-                Loading...
-              </div>
-            )}
+    if (selectedPhotos.length > 0) {
+      await fetch('/api/photos', {
+        method: 'DELETE',
+        body: JSON.stringify(selectedPhotos)
+      })
+    }
+
+    if (selectedVideos.length > 0) {
+      await fetch('/api/videos', {
+        method: 'DELETE',
+        body: JSON.stringify(selectedVideos)
+      })
+    }
+
+    setSelected(new Set())
+    await reloadAlbums()
+    await refresh()
+  }
+
+  const onSelectNone = () => setSelected(new Set())
+
+  const onSelectAll = () => setSelected(new Set(media.map(item => item.id)))
+
+  const handleCreateAlbum = async (title: string) => {
+    if (!title.trim()) return
+    await fetch(`/api/albums?title=${encodeURIComponent(title.trim())}`, { method: 'POST' })
+    await reloadAlbums()
+  }
+
+  const handleCloseTagManagement = async () => {
+    setShowTagManagement(false)
+    await reloadTags()
+  }
+
+  const PhotoAlbumToolbar = () => {
+    if (mediaType !== 'photos') return null
+
+    if (photoAlbums.length === 0) {
+      const handleCreateClick = () => {
+        const title = prompt('Enter album name:')
+        if (title && title.trim()) {
+          handleCreateAlbum(title.trim())
+        }
+      }
+
+      return (
+        <div className="bg-white border border-blue-100 rounded-xl p-4 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h4 className="text-base font-semibold text-gray-900">Photo Albums</h4>
+              <p className="text-sm text-gray-600">Create albums to organize your photos into collections.</p>
+            </div>
+            <button
+              onClick={handleCreateClick}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors text-sm font-medium"
+            >
+              <HiPlus className="w-4 h-4" />
+              New Album
+            </button>
           </div>
         </div>
-        
-        {/* Main Content Area */}
-        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto bg-gray-50">
-          {showTagManagement ? (
-            <TagManagement />
-          ) : (
-            <div className="p-6 space-y-6 max-w-full">
-              {/* Toolbar - Only show when NOT in config section */}
-              {activeSection !== 'config' && (
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-                  <Toolbar 
-                    tags={tags} 
-                    filterTag={filterTag} 
-                    onFilterTag={setFilterTag} 
-                    onDelete={onDelete} 
-                    onAddToAlbum={onAddToAlbum} 
-                    onSelectNone={onSelectNone} 
-                    onSelectAll={onSelectAll} 
-                    onApplyTag={handleApplyTagClick}
-                    onUntag={handleUntagClick}
-                    selectedCount={selected.size} 
-                    totalCount={media.length} 
-                  />
-                </div>
-              )}
+      )
+    }
 
-              {/* Albums Section - Always show albums as the main content */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                {/* Header */}
-                <div className="px-6 py-4 bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-100">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-blue-100 rounded-lg">
-                      <HiCollection className="w-6 h-6 text-blue-600" />
-                    </div>
+    return (
+      <div className="bg-white border border-blue-100 rounded-xl p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="text-base font-semibold text-gray-900">Photo Albums</h4>
+            <p className="text-sm text-gray-600">Quickly filter photos by selecting an album below.</p>
+          </div>
+          <div className="text-xs font-medium text-blue-700 bg-blue-50 border border-blue-100 rounded-full px-3 py-1">
+            {photoAlbums.length} album{photoAlbums.length === 1 ? '' : 's'}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {photoAlbums.map(album => (
+            <button
+              key={album.id}
+              onClick={() => handleSelectAlbum(album)}
+              className={`px-3 py-2 rounded-lg border text-sm font-medium transition-colors flex items-center gap-2 ${
+                activeAlbum?.id === album.id
+                  ? 'border-blue-500 bg-blue-50 text-blue-700 shadow-sm'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-blue-300 hover:text-blue-700'
+              }`}
+            >
+              <span className="truncate max-w-[10rem]">{album.title}</span>
+              <span className="text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-100 rounded-full px-2 py-0.5">
+                {album.photoCount}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  const VideoAlbumToolbar = () => {
+    if (mediaType !== 'videos') return null
+
+    if (videoAlbums.length === 0) {
+      return (
+        <div className="bg-white border border-purple-100 rounded-xl p-4 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h4 className="text-base font-semibold text-gray-900">Video Albums</h4>
+              <p className="text-sm text-gray-600">Create a tag or album to organize your videos.</p>
+            </div>
+            <button
+              onClick={() => setShowTagManagement(true)}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-purple-200 text-purple-700 bg-purple-50 hover:bg-purple-100 transition-colors text-sm font-medium"
+            >
+              <HiCog className="w-4 h-4" />
+              Manage Tags
+            </button>
+          </div>
+        </div>
+      )
+    }
+
+    return (
+      <div className="bg-white border border-purple-100 rounded-xl p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="text-base font-semibold text-gray-900">Video Albums</h4>
+            <p className="text-sm text-gray-600">
+              Quickly filter videos by selecting an album below.
+            </p>
+          </div>
+          <div className="text-xs font-medium text-purple-700 bg-purple-50 border border-purple-100 rounded-full px-3 py-1">
+            {videoAlbums.length} album{videoAlbums.length === 1 ? '' : 's'}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {videoAlbums.map(album => (
+            <button
+              key={album.id}
+              onClick={() => handleSelectAlbum(album)}
+              className={`px-3 py-2 rounded-lg border text-sm font-medium transition-colors flex items-center gap-2 ${
+                activeAlbum?.id === album.id
+                  ? 'border-purple-500 bg-purple-50 text-purple-700 shadow-sm'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-purple-300 hover:text-purple-700'
+              }`}
+            >
+              <span className="truncate max-w-[10rem]">{album.title}</span>
+              <span className="text-xs font-semibold text-purple-600 bg-purple-50 border border-purple-100 rounded-full px-2 py-0.5">
+                {album.videoCount}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div className="h-screen flex bg-gray-100">
+        <aside className="hidden md:flex w-64 bg-white shadow-lg border-r border-gray-200 flex-col">
+          <AlbumSidebar
+            albums={albums}
+            active={activeAlbum}
+            onSelect={handleSelectAlbum}
+            onCreate={handleCreateAlbum}
+            mediaType={mediaType}
+            tags={tags}
+            activeTag={activeTag}
+            onSelectTag={handleSelectTag}
+            onManageTags={() => setShowTagManagement(true)}
+            activeSection={activeSection}
+            onSetActiveSection={setActiveSection}
+          />
+        </aside>
+
+        <div className="flex-1 flex flex-col">
+          <header className="bg-white shadow-sm border-b border-gray-200">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setMediaType('photos')}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-lg border text-sm font-medium transition-colors ${
+                      mediaType === 'photos'
+                        ? 'border-blue-500 bg-blue-50 text-blue-700'
+                        : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    <HiPhotograph className="w-4 h-4" />
+                    Photos ({totalCounts.photos})
+                  </button>
+                  <button
+                    onClick={() => setMediaType('videos')}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-lg border text-sm font-medium transition-colors ${
+                      mediaType === 'videos'
+                        ? 'border-purple-500 bg-purple-50 text-purple-700'
+                        : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    <HiVideoCamera className="w-4 h-4" />
+                    Videos ({totalCounts.videos})
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => refresh()}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50 transition-colors text-sm font-medium"
+                  >
+                    <HiRefresh className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                  <button
+                    onClick={() => setShowTagManagement(true)}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors text-sm font-medium"
+                  >
+                    <HiCog className="w-4 h-4" />
+                    Manage Tags
+                  </button>
+                </div>
+              </div>
+
+              <Toolbar
+                tags={tags}
+                filterTag={filterTag}
+                onFilterTag={setFilterTag}
+                onDelete={onDelete}
+                onAddToAlbum={onAddToAlbum}
+                onSelectNone={onSelectNone}
+                onSelectAll={onSelectAll}
+                onApplyTag={handleApplyTagClick}
+                onUntag={handleUntagClick}
+                selectedCount={selectedCount}
+                totalCount={totalVisibleCount}
+              />
+            </div>
+          </header>
+
+          <main
+            ref={scrollContainerRef}
+            className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8 space-y-6"
+          >
+            <div className="md:hidden">
+              <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+                <AlbumSidebar
+                  albums={albums}
+                  active={activeAlbum}
+                  onSelect={handleSelectAlbum}
+                  onCreate={handleCreateAlbum}
+                  mediaType={mediaType}
+                  tags={tags}
+                  activeTag={activeTag}
+                  onSelectTag={handleSelectTag}
+                  onManageTags={() => setShowTagManagement(true)}
+                  activeSection={activeSection}
+                  onSetActiveSection={setActiveSection}
+                />
+              </div>
+            </div>
+
+            {activeSection === 'albums' && albums.length === 0 && (
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                <div className="text-center py-6">
+                  <div className="mx-auto w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-6">
+                    <HiCollection className="w-12 h-12 text-gray-400" />
+                  </div>
+                  <h4 className="text-lg font-semibold text-gray-900 mb-2">No albums yet</h4>
+                  <p className="text-gray-600 max-w-sm mx-auto">
+                    Albums will appear here once they are created to help you organize your photos and videos
+                    into meaningful collections.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {activeSection === 'albums' && (
+              <>
+                {mediaType === 'photos' ? <PhotoAlbumToolbar /> : <VideoAlbumToolbar />}
+
+                <section className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                      <h3 className="text-lg font-semibold text-gray-900">Albums</h3>
-                      <p className="text-sm text-gray-600">
-                        Browse your media collections
-                      </p>
+                      <h3 className="text-lg font-semibold text-gray-900">
+                        {activeAlbum ? activeAlbum.title : 'Your Library'}
+                      </h3>
+                      <p className="text-sm text-gray-600">{libraryDescription}</p>
+                    </div>
+                    <div className="text-sm text-gray-500">
+                      Showing {media.length} {mediaType}
                     </div>
                   </div>
-                </div>
-                
-                {/* Content */}
-                <div className="p-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                      {/* Album Cards */}
-                      {albums
-                        .filter(album => {
-                          const filteredCount = mediaType === 'photos' ? album.photoCount : 
-                                              mediaType === 'videos' ? album.videoCount : 
-                                              album.photoCount + album.videoCount;
-                          
-                          if (mediaType === 'photos' && album.photoCount === 0) return false;
-                          if (mediaType === 'videos' && album.videoCount === 0) return false;
-                          return true;
-                        })
-                        .map((album, index) => {
-                          const filteredCount = mediaType === 'photos' ? album.photoCount : 
-                                              mediaType === 'videos' ? album.videoCount : 
-                                              album.photoCount + album.videoCount;
-                          
-                          const isActive = activeAlbum?.id === album.id;
-                          
-                          return (
-                            <div
-                              key={album.id}
-                              onClick={() => handleSelectAlbum(album)}
-                              className={`group cursor-pointer rounded-xl border-2 transition-all duration-300 transform hover:scale-105 ${
-                                isActive 
-                                  ? 'border-amber-500 bg-gradient-to-br from-amber-50 to-orange-100 shadow-lg ring-2 ring-amber-200' 
-                                  : 'border-gray-200 bg-white hover:border-amber-300 hover:shadow-lg'
-                              }`}
-                              style={{ 
-                                animationDelay: `${index * 50}ms`,
-                                animation: 'fadeInUp 0.5s ease-out forwards'
-                              }}
-                            >
-                              <div className="p-5">
-                                {/* Icon and Title */}
-                                <div className="flex items-center gap-3 mb-4">
-                                  <div className={`p-3 rounded-xl transition-all duration-300 ${
-                                    isActive 
-                                      ? 'bg-amber-600 shadow-lg' 
-                                      : 'bg-gray-100 group-hover:bg-amber-100'
-                                  }`}>
-                                    <HiCollection className={`w-6 h-6 transition-colors ${
-                                      isActive ? 'text-white' : 'text-gray-600 group-hover:text-amber-600'
-                                    }`} />
-                                  </div>
-                                  <div className="flex-1 min-w-0">
-                                    <h4 className={`font-semibold text-base transition-colors truncate ${
-                                      isActive ? 'text-amber-900' : 'text-gray-900 group-hover:text-amber-700'
-                                    }`} title={album.title}>
-                                      {album.title}
-                                    </h4>
-                                  </div>
-                                </div>
-                                
-                                {/* Stats */}
-                                <div className="space-y-2">
-                                  <div className={`text-2xl font-bold transition-colors ${
-                                    isActive ? 'text-amber-800' : 'text-gray-800'
-                                  }`}>
-                                    {filteredCount}
-                                  </div>
-                                  <div className="flex items-center gap-4 text-sm">
-                                    {album.photoCount > 0 && (
-                                      <div className="flex items-center gap-1">
-                                        <HiPhotograph className="w-4 h-4 text-green-500" />
-                                        <span className="text-gray-600 font-medium">{album.photoCount}</span>
-                                      </div>
-                                    )}
-                                    {album.videoCount > 0 && (
-                                      <div className="flex items-center gap-1">
-                                        <HiVideoCamera className="w-4 h-4 text-purple-500" />
-                                        <span className="text-gray-600 font-medium">{album.videoCount}</span>
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                                
-                                {/* Active indicator */}
-                                {isActive && (
-                                  <div className="mt-4 flex items-center gap-2 text-amber-700">
-                                    <HiCheck className="w-4 h-4" />
-                                    <span className="text-sm font-medium">Currently viewing</span>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                    </div>
 
-                    {/* Empty State */}
-                    {albums.length === 0 && (
-                      <div className="text-center py-12">
-                        <div className="mx-auto w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-6">
-                          <HiCollection className="w-12 h-12 text-gray-400" />
-                        </div>
-                        <h4 className="text-lg font-semibold text-gray-900 mb-2">No albums yet</h4>
-                        <p className="text-gray-600 max-w-sm mx-auto">
-                          Albums will appear here once they are created to help you organize your photos and videos into meaningful collections.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-              {/* Individual Media Gallery - Show media files */}
-              {activeSection !== 'config' && (
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-                  <div className="mb-4">
-                    <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                      {activeAlbum ? `${activeAlbum.title} - ` : ''}{mediaType === 'photos' ? 'Photos' : 'Videos'}
-                    </h3>
-                    <p className="text-sm text-gray-600">
-                      {mediaType === 'videos' && !hasVideoFilter
-                        ? 'Choose an album or tag from the sidebar to load videos.'
-                        : activeAlbum
-                          ? `Media from ${activeAlbum.title} album`
-                          : `All ${mediaType} in your collection`}
-                    </p>
-                  </div>
-                  
                   {media.length === 0 && !loading ? (
                     <div className="text-center py-12">
                       <div className="text-gray-400 mb-4">
@@ -713,232 +792,217 @@ export default function Page(){
                         )}
                       </div>
                       <h3 className="text-lg font-medium text-gray-900 mb-2">No media found</h3>
-                      <p className="text-gray-600">
-                        {mediaType === 'videos' && !hasVideoFilter
-                          ? 'Select an album or tag from the sidebar to view videos.'
-                          : activeAlbum
-                            ? `No ${mediaType} in this album.`
-                            : `Upload some ${mediaType} to get started!`}
-                      </p>
+                      <p className="text-gray-600">{emptyStateMessage}</p>
                     </div>
                   ) : (
-                    <Gallery photos={media} selected={selected} setSelected={setSelected} onVideoClick={handleMediaClick} />
+                    <Gallery
+                      photos={media}
+                      selected={selected}
+                      setSelected={setSelected}
+                      onVideoClick={handleMediaClick}
+                    />
                   )}
-                </div>
-              )}
+                </section>
 
-              {/* Infinite scroll loading indicator */}
-              {activeSection !== 'config' && loadingMore && (
-                <div className="flex justify-center mt-8 py-6">
-                  <div className="flex items-center gap-3 text-gray-600">
-                    <BiLoaderAlt className="w-6 h-6 animate-spin" />
-                    <span className="font-medium">Loading more {mediaType}...</span>
+                {loadingMore && (
+                  <div className="flex justify-center">
+                    <div className="flex items-center gap-3 text-gray-600 bg-white px-4 py-3 rounded-lg shadow-sm border border-gray-200">
+                      <BiLoaderAlt className="w-5 h-5 animate-spin" />
+                      <span>Loading more {mediaType}...</span>
+                    </div>
+                  </div>
+                )}
+
+                {!loadingMore && !hasMore && media.length > 0 && (
+                  <div className="text-center py-6 bg-white rounded-xl shadow-sm border border-gray-200">
+                    <HiCheck className="w-6 h-6 text-green-500 mx-auto mb-2" />
+                    <p className="text-gray-700 font-medium">You're all caught up!</p>
+                    <p className="text-gray-500 text-sm">Showing all {media.length} {mediaType}.</p>
+                  </div>
+                )}
+              </>
+            )}
+
+            {activeSection === 'tags' && (
+              <section className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                <div className="px-6 py-4 bg-gradient-to-r from-green-50 to-emerald-50 border-b border-gray-100">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-green-100 rounded-lg">
+                        <HiTag className="w-6 h-6 text-green-600" />
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-semibold text-gray-900">Tags</h3>
+                        <p className="text-sm text-gray-600">Filter and organize by content labels</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setShowTagManagement(true)}
+                      className="group px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-all duration-200 flex items-center gap-2 text-sm font-medium shadow-sm hover:shadow-md transform hover:scale-105"
+                    >
+                      <HiCog className="w-4 h-4 transition-transform group-hover:rotate-180" />
+                      Manage Tags
+                    </button>
                   </div>
                 </div>
-              )}
 
-              {/* Show item count when there's content */}
-              {activeSection !== 'config' && media.length > ITEMS_PER_PAGE && !loadingMore && (
-                <div className="text-center mt-6 py-3 text-sm text-gray-500">
-                  Showing {media.length} {mediaType}
-                </div>
-              )}
-
-              {/* No more items message */}
-              {activeSection !== 'config' && !hasMore && media.length > 0 && !loadingMore && (
-                <div className="text-center mt-8 py-6 bg-gradient-to-r from-gray-50 to-gray-100 rounded-xl border border-gray-200">
-                  <HiCheck className="w-8 h-8 text-green-500 mx-auto mb-2" />
-                  <p className="text-gray-600 font-medium">You've reached the end!</p>
-                  <p className="text-gray-500 text-sm">Showing all {media.length} {mediaType}.</p>
-                </div>
-              )}
-
-              {/* Tags Section - Only show when tags is active */}
-              {activeSection === 'tags' && (
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                  {/* Header */}
-                  <div className="px-6 py-4 bg-gradient-to-r from-green-50 to-emerald-50 border-b border-gray-100">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="p-2 bg-green-100 rounded-lg">
-                          <HiTag className="w-6 h-6 text-green-600" />
+                <div className="p-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+                    <div
+                      onClick={() => handleSelectTag(null)}
+                      className={`group cursor-pointer rounded-xl border-2 transition-all duration-300 transform hover:scale-105 ${
+                        !activeTag
+                          ? 'border-green-500 bg-gradient-to-br from-green-50 to-emerald-100 shadow-lg ring-2 ring-green-200'
+                          : 'border-gray-200 bg-white hover:border-green-300 hover:shadow-lg'
+                      }`}
+                    >
+                      <div className="p-4">
+                        <div className="flex items-center gap-3 mb-3">
+                          <div
+                            className={`p-2 rounded-lg transition-all duration-300 ${
+                              !activeTag ? 'bg-green-600 shadow-lg' : 'bg-gray-100 group-hover:bg-green-100'
+                            }`}
+                          >
+                            <HiTag
+                              className={`w-5 h-5 transition-colors ${
+                                !activeTag ? 'text-white' : 'text-gray-600 group-hover:text-green-600'
+                              }`}
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h4
+                              className={`font-semibold text-sm transition-colors ${
+                                !activeTag ? 'text-green-900' : 'text-gray-900 group-hover:text-green-700'
+                              }`}
+                            >
+                              All Tags
+                            </h4>
+                          </div>
                         </div>
-                        <div>
-                          <h3 className="text-lg font-semibold text-gray-900">Tags</h3>
-                          <p className="text-sm text-gray-600">
-                            Filter and organize by content labels
-                          </p>
+
+                        <div className="space-y-1">
+                          <div
+                            className={`text-xl font-bold transition-colors ${
+                              !activeTag ? 'text-green-800' : 'text-gray-800'
+                            }`}
+                          >
+                            {tags.length}
+                          </div>
+                          <div className="text-xs text-gray-600">Available tags</div>
                         </div>
                       </div>
+                    </div>
+
+                    {tags.map((tag, index) => {
+                      const isActive = activeTag === tag.name
+                      return (
+                        <div
+                          key={tag.id}
+                          onClick={() => handleSelectTag(tag.name)}
+                          className={`group cursor-pointer rounded-xl border-2 transition-all duration-300 transform hover:scale-105 ${
+                            isActive
+                              ? 'border-green-500 bg-gradient-to-br from-green-50 to-emerald-100 shadow-lg ring-2 ring-green-200'
+                              : 'border-gray-200 bg-white hover:border-green-300 hover:shadow-lg'
+                          }`}
+                          style={{
+                            animationDelay: `${index * 30}ms`,
+                            animation: 'fadeInUp 0.4s ease-out forwards'
+                          }}
+                        >
+                          <div className="p-4">
+                            <div className="flex items-center gap-3 mb-3">
+                              <div
+                                className={`relative ${
+                                  isActive ? 'text-green-600' : 'text-gray-400 group-hover:text-green-500'
+                                }`}
+                              >
+                                <div
+                                  className={`w-3 h-3 rounded-full transition-all ${
+                                    isActive
+                                      ? 'bg-green-500 shadow-lg ring-2 ring-green-200'
+                                      : 'bg-gray-300 group-hover:bg-green-400'
+                                  }`}
+                                >
+                                  {isActive && (
+                                    <div className="absolute inset-0 rounded-full bg-green-500 animate-ping opacity-75"></div>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex-1 min-w-0">
+                                <h4
+                                  className={`font-semibold text-sm transition-colors truncate ${
+                                    isActive ? 'text-green-900' : 'text-gray-900 group-hover:text-green-700'
+                                  }`}
+                                  title={tag.name}
+                                >
+                                  {tag.name}
+                                </h4>
+                              </div>
+                            </div>
+
+                            <div className="space-y-2">
+                              <div
+                                className={`text-xl font-bold transition-colors ${
+                                  isActive ? 'text-green-800' : 'text-gray-800'
+                                }`}
+                              >
+                                {tag.totalCount}
+                              </div>
+                              <div className="flex items-center gap-2 text-xs">
+                                {tag.photoCount > 0 && (
+                                  <div className="flex items-center gap-1">
+                                    <HiPhotograph className="w-3 h-3 text-green-500" />
+                                    <span className="text-gray-600 font-medium">{tag.photoCount}</span>
+                                  </div>
+                                )}
+                                {tag.videoCount > 0 && (
+                                  <div className="flex items-center gap-1">
+                                    <HiVideoCamera className="w-3 h-3 text-purple-500" />
+                                    <span className="text-gray-600 font-medium">{tag.videoCount}</span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {isActive && (
+                              <div className="mt-3 flex items-center gap-2 text-green-700">
+                                <HiCheck className="w-3 h-3" />
+                                <span className="text-xs font-medium">Filtering</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {tags.length === 0 && (
+                    <div className="text-center py-12">
+                      <div className="mx-auto w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-6">
+                        <HiTag className="w-12 h-12 text-gray-400" />
+                      </div>
+                      <h4 className="text-lg font-semibold text-gray-900 mb-2">No tags yet</h4>
+                      <p className="text-gray-600 mb-6 max-w-sm mx-auto">
+                        Start tagging your media to organize and filter your content effectively.
+                      </p>
                       <button
                         onClick={() => setShowTagManagement(true)}
-                        className="group px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-all duration-200 flex items-center gap-2 text-sm font-medium shadow-sm hover:shadow-md transform hover:scale-105"
+                        className="inline-flex items-center gap-2 px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium shadow-sm hover:shadow-md"
                       >
-                        <HiCog className="w-4 h-4 transition-transform group-hover:rotate-180" />
+                        <HiCog className="w-5 h-5" />
                         Manage Tags
                       </button>
                     </div>
-                  </div>
-                  
-                  {/* Content */}
-                  <div className="p-6">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-                      {/* All Tags Card */}
-                      <div
-                        onClick={() => handleSelectTag(null)}
-                        className={`group cursor-pointer rounded-xl border-2 transition-all duration-300 transform hover:scale-105 ${
-                          !activeTag 
-                            ? 'border-green-500 bg-gradient-to-br from-green-50 to-emerald-100 shadow-lg ring-2 ring-green-200' 
-                            : 'border-gray-200 bg-white hover:border-green-300 hover:shadow-lg'
-                        }`}
-                      >
-                        <div className="p-4">
-                          {/* Icon and Title */}
-                          <div className="flex items-center gap-3 mb-3">
-                            <div className={`p-2 rounded-lg transition-all duration-300 ${
-                              !activeTag 
-                                ? 'bg-green-600 shadow-lg' 
-                                : 'bg-gray-100 group-hover:bg-green-100'
-                            }`}>
-                              <HiTag className={`w-5 h-5 transition-colors ${
-                                !activeTag ? 'text-white' : 'text-gray-600 group-hover:text-green-600'
-                              }`} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <h4 className={`font-semibold text-sm transition-colors ${
-                                !activeTag ? 'text-green-900' : 'text-gray-900 group-hover:text-green-700'
-                              }`}>
-                                All Tags
-                              </h4>
-                            </div>
-                          </div>
-                          
-                          {/* Stats */}
-                          <div className="space-y-1">
-                            <div className={`text-xl font-bold transition-colors ${
-                              !activeTag ? 'text-green-800' : 'text-gray-800'
-                            }`}>
-                              {tags.length}
-                            </div>
-                            <div className="text-xs text-gray-600">
-                              Available tags
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Tag Cards */}
-                      {tags.map((tag, index) => {
-                        const isActive = activeTag === tag.name;
-                        
-                        return (
-                          <div
-                            key={tag.id}
-                            onClick={() => handleSelectTag(tag.name)}
-                            className={`group cursor-pointer rounded-xl border-2 transition-all duration-300 transform hover:scale-105 ${
-                              isActive 
-                                ? 'border-green-500 bg-gradient-to-br from-green-50 to-emerald-100 shadow-lg ring-2 ring-green-200' 
-                                : 'border-gray-200 bg-white hover:border-green-300 hover:shadow-lg'
-                            }`}
-                            style={{ 
-                              animationDelay: `${index * 30}ms`,
-                              animation: 'fadeInUp 0.4s ease-out forwards'
-                            }}
-                          >
-                            <div className="p-4">
-                              {/* Icon and Title */}
-                              <div className="flex items-center gap-3 mb-3">
-                                <div className={`relative ${
-                                  isActive ? 'text-green-600' : 'text-gray-400 group-hover:text-green-500'
-                                }`}>
-                                  <div className={`w-3 h-3 rounded-full transition-all ${
-                                    isActive 
-                                      ? 'bg-green-500 shadow-lg ring-2 ring-green-200' 
-                                      : 'bg-gray-300 group-hover:bg-green-400'
-                                  }`}>
-                                    {isActive && (
-                                      <div className="absolute inset-0 rounded-full bg-green-500 animate-ping opacity-75"></div>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <h4 className={`font-semibold text-sm transition-colors truncate ${
-                                    isActive ? 'text-green-900' : 'text-gray-900 group-hover:text-green-700'
-                                  }`} title={tag.name}>
-                                    {tag.name}
-                                  </h4>
-                                </div>
-                              </div>
-                              
-                              {/* Stats */}
-                              <div className="space-y-2">
-                                <div className={`text-xl font-bold transition-colors ${
-                                  isActive ? 'text-green-800' : 'text-gray-800'
-                                }`}>
-                                  {tag.totalCount}
-                                </div>
-                                <div className="flex items-center gap-2 text-xs">
-                                  {tag.photoCount > 0 && (
-                                    <div className="flex items-center gap-1">
-                                      <HiPhotograph className="w-3 h-3 text-green-500" />
-                                      <span className="text-gray-600 font-medium">{tag.photoCount}</span>
-                                    </div>
-                                  )}
-                                  {tag.videoCount > 0 && (
-                                    <div className="flex items-center gap-1">
-                                      <HiVideoCamera className="w-3 h-3 text-purple-500" />
-                                      <span className="text-gray-600 font-medium">{tag.videoCount}</span>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                              
-                              {/* Active indicator */}
-                              {isActive && (
-                                <div className="mt-3 flex items-center gap-2 text-green-700">
-                                  <HiCheck className="w-3 h-3" />
-                                  <span className="text-xs font-medium">Filtering</span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Empty State */}
-                    {tags.length === 0 && (
-                      <div className="text-center py-12">
-                        <div className="mx-auto w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-6">
-                          <HiTag className="w-12 h-12 text-gray-400" />
-                        </div>
-                        <h4 className="text-lg font-semibold text-gray-900 mb-2">No tags yet</h4>
-                        <p className="text-gray-600 mb-6 max-w-sm mx-auto">
-                          Start tagging your media to organize and filter your content effectively.
-                        </p>
-                        <button
-                          onClick={() => setShowTagManagement(true)}
-                          className="inline-flex items-center gap-2 px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium shadow-sm hover:shadow-md"
-                        >
-                          <HiCog className="w-5 h-5" />
-                          Manage Tags
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
-              )}
+              </section>
+            )}
 
-              {/* Configuration Section - Only show when config is active */}
-              {activeSection === 'config' && (
-                <Configuration />
-              )}
-            </div>
-          )}
+            {activeSection === 'config' && <Configuration />}
+          </main>
         </div>
       </div>
-      
-      {/* Media Viewer */}
+
       <MediaViewer
         currentMedia={currentMedia}
         isOpen={isMediaViewerOpen}
@@ -949,23 +1013,37 @@ export default function Page(){
         activeAlbum={activeAlbum}
         mediaType={mediaType}
       />
-      
-      {/* Tag Modal */}
+
       <TagModal
         isOpen={isTagModalOpen}
         onClose={() => setIsTagModalOpen(false)}
         onApplyTag={handleApplyTag}
-        selectedCount={selected.size}
+        selectedCount={selectedCount}
       />
-      
-      {/* Untag Modal */}
+
       <UntagModal
         isOpen={isUntagModalOpen}
         onClose={() => setIsUntagModalOpen(false)}
         onRemoveTag={handleRemoveTag}
-        selectedCount={selected.size}
+        selectedCount={selectedCount}
         selectedMedia={selectedMedia}
       />
-    </div>
+
+      {showTagManagement && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center px-4">
+          <div className="relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-xl bg-white">
+            <button
+              onClick={handleCloseTagManagement}
+              className="absolute right-4 top-4 text-gray-500 hover:text-gray-700 transition-colors"
+            >
+              <HiX className="w-5 h-5" />
+            </button>
+            <div className="p-4 sm:p-6">
+              <TagManagement />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }

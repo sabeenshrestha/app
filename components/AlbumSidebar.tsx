@@ -14,17 +14,19 @@ export default function AlbumSidebar({ albums, active, onSelect, onCreate, media
   onManageTags?: () => void; activeSection?: 'albums' | 'tags' | 'config'; onSetActiveSection?: (section: 'albums' | 'tags' | 'config') => void;
 }){
   const [title, setTitle] = useState('')
-  
-  // Filter albums based on media type
-  const filteredAlbums = albums.filter(album => {
+
+  // Filter albums based on media type, but fall back to showing all if filtering would hide everything
+  const filteredAlbums = (() => {
     if (mediaType === 'photos') {
-      return album.photoCount > 0
-    } else if (mediaType === 'videos') {
-      return album.videoCount > 0
+      const photoAlbums = albums.filter(album => album.photoCount > 0)
+      return photoAlbums.length > 0 ? photoAlbums : albums
     }
-    // For 'all' or undefined, show all albums
-    return true
-  })
+    if (mediaType === 'videos') {
+      const videoAlbums = albums.filter(album => album.videoCount > 0)
+      return videoAlbums.length > 0 ? videoAlbums : albums
+    }
+    return albums
+  })()
   
   return (
     <aside className="border-r border-gray-200 bg-white h-full overflow-y-auto w-64 flex-shrink-0 flex flex-col">

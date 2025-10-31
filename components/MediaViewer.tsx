@@ -38,7 +38,6 @@ export default function MediaViewer({
   const [hasMore, setHasMore] = useState(true)
   const [shouldAutoScroll, setShouldAutoScroll] = useState(false)
   const ITEMS_PER_PAGE = 50
-  const videoFiltersApplied = Boolean(filterTag || activeTag || activeAlbum?.id)
   // Ensure when viewing a video, we only operate in videos mode for the sidebar/data
   const effectiveMediaType: 'all' | 'photos' | 'videos' = currentMedia?.type === 'video' ? 'videos' : mediaType
   const contextKey = `${effectiveMediaType}|${filterTag || ''}|${activeTag || ''}|${activeAlbum?.id ?? ''}`
@@ -46,14 +45,6 @@ export default function MediaViewer({
 
   // Load media in chunks for better performance
   const loadMoreMedia = useCallback(async (resetData = false) => {
-    if (effectiveMediaType === 'videos' && !videoFiltersApplied) {
-      setAllMedia([])
-      setHasMore(false)
-      setLoading(false)
-      setLoadingMore(false)
-      return
-    }
-    
     const currentOffset = resetData ? 0 : allMedia.length
     const isInitialLoad = resetData || allMedia.length === 0
     const pageSize = effectiveMediaType === 'videos' && activeAlbum?.id ? 500 : ITEMS_PER_PAGE
@@ -142,17 +133,10 @@ export default function MediaViewer({
       setLoading(false)
       setLoadingMore(false)
     }
-  }, [loading, loadingMore, allMedia.length, filterTag, activeTag, activeAlbum?.id, effectiveMediaType, videoFiltersApplied])
+  }, [loading, loadingMore, allMedia.length, filterTag, activeTag, activeAlbum?.id, effectiveMediaType])
 
   // Load initial data ensuring current media is included
   const loadInitialDataWithCurrentMedia = useCallback(async () => {
-    if (effectiveMediaType === 'videos' && !videoFiltersApplied) {
-      setAllMedia([])
-      setHasMore(false)
-      setShouldAutoScroll(false)
-      return
-    }
-
     if (loading || !currentMedia) return
     
     setLoading(true)
@@ -278,7 +262,7 @@ export default function MediaViewer({
     } finally {
       setLoading(false)
     }
-  }, [loading, currentMedia, filterTag, activeTag, activeAlbum?.id, effectiveMediaType, videoFiltersApplied])
+  }, [loading, currentMedia, filterTag, activeTag, activeAlbum?.id, effectiveMediaType])
 
   const scrollToCurrentMedia = () => {
     if (!scrollContainerRef.current) {
