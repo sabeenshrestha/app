@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { HiX, HiChevronLeft, HiChevronRight, HiPlay, HiPause, HiVolumeUp, HiVolumeOff } from 'react-icons/hi'
 import { MdFullscreen, MdFullscreenExit, MdCast } from 'react-icons/md'
 import { AiOutlineLoading3Quarters } from 'react-icons/ai'
-import { Capacitor } from '@capacitor/core'
-import { Device } from '@capacitor/device'
+import { getDevicePlugin, isNativePlatform } from '../utils/capacitor'
 
 interface MobileVideoPlayerProps {
   video: any
@@ -35,11 +34,15 @@ export default function MobileVideoPlayer({ video, videos, isOpen, onClose, onPr
   // Check if running on mobile device
   useEffect(() => {
     const checkDevice = async () => {
+      const devicePlugin = getDevicePlugin()
       try {
-        const info = await Device.getInfo()
+        const info = await devicePlugin.getInfo()
         setDeviceInfo(info)
-        setIsMobile(Capacitor.isNativePlatform() || info.platform === 'android' || info.platform === 'ios')
-        console.log('Device info:', info, 'Is mobile:', Capacitor.isNativePlatform())
+        const native = isNativePlatform()
+        const platform = (info.platform || '').toLowerCase()
+        const mobile = native || platform === 'android' || platform === 'ios'
+        setIsMobile(mobile)
+        console.log('Device info:', info, 'Is mobile:', { native, platform })
       } catch (error) {
         console.log('Device detection failed, assuming web:', error)
         setIsMobile(false)

@@ -1,7 +1,4 @@
-import { CapacitorConfig } from '@capacitor/cli';
-import { KeyboardStyle, KeyboardResize } from '@capacitor/keyboard';
-
-const config: CapacitorConfig = {
+const config = {
   appId: 'com.photogallery.app',
   appName: 'Photo Gallery',
   webDir: 'dist',
@@ -29,8 +26,8 @@ const config: CapacitorConfig = {
       spinnerColor: '#3b82f6'
     },
     Keyboard: {
-      resize: KeyboardResize.Body,
-      style: KeyboardStyle.Dark,
+      resize: 'body',
+      style: 'dark',
       resizeOnFullScreen: true
     },
     ScreenOrientation: {

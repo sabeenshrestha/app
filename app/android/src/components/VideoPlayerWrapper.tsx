@@ -1,8 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Capacitor } from '@capacitor/core'
-import { Device } from '@capacitor/device'
 import MobileVideoPlayer from './MobileVideoPlayer'
+import { getDeviceInfo } from '../utils/deviceDetection'
 
 interface VideoPlayerWrapperProps {
   video: any
@@ -20,29 +19,15 @@ export default function VideoPlayerWrapper(props: VideoPlayerWrapperProps) {
   useEffect(() => {
     const checkPlatform = async () => {
       try {
-        // Check if we're running in Capacitor (native app)
-        const isNative = Capacitor.isNativePlatform()
-        
-        // Get device info
-        const info = await Device.getInfo()
-        
-        // Consider mobile if:
-        // 1. Running in Capacitor native app
-        // 2. Platform is Android or iOS
-        // 3. User agent suggests mobile device
-        const isMobileDevice = isNative || 
-                              info.platform === 'android' || 
-                              info.platform === 'ios' ||
-                              /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
-        
+        const info = await getDeviceInfo()
+        const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown'
         console.log('Platform detection:', {
-          isNative,
+          isNative: info.isNative,
           platform: info.platform,
-          userAgent: navigator.userAgent,
-          isMobileDevice
+          userAgent,
+          isMobileDevice: info.isMobile
         })
-        
-        setIsMobile(isMobileDevice)
+        setIsMobile(info.isMobile)
         setIsLoading(false)
       } catch (error) {
         console.log('Platform detection failed, defaulting to web player:', error)

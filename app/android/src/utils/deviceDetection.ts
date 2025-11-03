@@ -1,5 +1,4 @@
-import { Capacitor } from '@capacitor/core'
-import { Device } from '@capacitor/device'
+import { getDevicePlugin, isMobileUserAgent, isNativePlatform } from './capacitor'
 
 export interface DeviceInfo {
   isMobile: boolean
@@ -12,30 +11,35 @@ export interface DeviceInfo {
 }
 
 export async function getDeviceInfo(): Promise<DeviceInfo> {
+  const devicePlugin = getDevicePlugin()
   try {
-    const isNative = Capacitor.isNativePlatform()
-    const info = await Device.getInfo()
+    const info = await devicePlugin.getInfo()
+    const rawPlatform = info.platform ?? 'web'
+    const platform = typeof rawPlatform === 'string' ? rawPlatform : 'web'
+    const normalizedPlatform = platform.toLowerCase()
+    const isNative = isNativePlatform()
+    const mobileAgent = isMobileUserAgent()
     
     // Determine if this is a mobile device
     const isMobileDevice = isNative || 
-                          info.platform === 'android' || 
-                          info.platform === 'ios' ||
-                          /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+                          normalizedPlatform === 'android' || 
+                          normalizedPlatform === 'ios' ||
+                          mobileAgent
     
     return {
       isMobile: isMobileDevice,
       isNative,
-      platform: info.platform,
-      model: info.model,
-      operatingSystem: info.operatingSystem,
-      osVersion: info.osVersion,
+      platform,
+      model: info.model ?? 'unknown',
+      operatingSystem: info.operatingSystem ?? platform,
+      osVersion: info.osVersion ?? 'unknown',
       webViewVersion: info.webViewVersion
     }
   } catch (error) {
     console.log('Device info detection failed:', error)
     
     // Fallback detection
-    const isMobileUA = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+    const isMobileUA = isMobileUserAgent()
     
     return {
       isMobile: isMobileUA,
@@ -49,18 +53,13 @@ export async function getDeviceInfo(): Promise<DeviceInfo> {
 }
 
 export function isMobileDevice(): boolean {
-  try {
-    const isNative = Capacitor.isNativePlatform()
-    return isNative || /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
-  } catch {
-    return /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+  if (isNativePlatform()) {
+    return true
   }
+
+  return isMobileUserAgent()
 }
 
 export function isCapacitorApp(): boolean {
-  try {
-    return Capacitor.isNativePlatform()
-  } catch {
-    return false
-  }
+  return isNativePlatform()
 }
