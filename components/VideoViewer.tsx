@@ -21,6 +21,9 @@ export default function VideoViewer({
 }: VideoViewerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isMobileViewport, setIsMobileViewport] = useState(false)
+  // Build-time injected env var (client-safe)
+  const PREFER_CLOUDFRONT = (process.env.NEXT_PUBLIC_VIDEO_PLAYBACK_VIA_CLOUDFRONT || '').toString() as '1' | '0' | ''
+  const PUBLIC_CDN = (process.env.NEXT_PUBLIC_CLOUDFRONT_URL || '').toString()
   
   // Video player state
   const [isPlaying, setIsPlaying] = useState(false)
@@ -38,31 +41,39 @@ export default function VideoViewer({
     return () => window.removeEventListener('resize', updateViewport)
   }, [])
 
-  // Helper function to get streaming URL
-  const getStreamingUrl = (videoItem: any) => {
-    console.log('VideoViewer getStreamingUrl called with:', {
-      videoItem_id: videoItem?.id,
-      videoItem_key: videoItem?.key,
-      videoItem_keyOriginal: videoItem?.keyOriginal,
-      videoItem_urls: videoItem?.urls,
-      videoItem_type: videoItem?.type
-    })
+  // Current video src with fallback logic (CDN -> stream)
+  const [srcUrl, setSrcUrl] = useState<string>('')
+  const triedStreamFallbackRef = useRef(false)
 
+  const computeInitialUrl = useCallback((videoItem: any) => {
+    // If toggle is explicitly set, choose one source without fallback
+    if (PREFER_CLOUDFRONT === '1') {
+      // Prefer API-provided original; otherwise build from CDN + key
+      if (videoItem?.urls?.original) return videoItem.urls.original
+      const key = videoItem?.keyOriginal || videoItem?.key
+      if (PUBLIC_CDN && key) return `${PUBLIC_CDN.replace(/\/$/, '')}/${key}`
+      return ''
+    }
+    if (PREFER_CLOUDFRONT === '0') {
+      if (videoItem?.urls?.stream) return videoItem.urls.stream
+      const key = videoItem?.keyOriginal || videoItem?.key
+      return key ? `/api/videos/stream?key=${encodeURIComponent(key)}` : ''
+    }
+    // Default behavior: try CDN then fallback to stream
+    if (videoItem?.urls?.original) return videoItem.urls.original
+    if (videoItem?.urls?.stream) return videoItem.urls.stream
     const key = videoItem?.keyOriginal || videoItem?.key
-    if (key) {
-      const url = `/api/videos/stream?key=${encodeURIComponent(key)}`
-      console.log('Using streaming URL from key:', url)
-      return url
-    }
-
-    if (videoItem?.urls?.original) {
-      console.log('Using provided original URL:', videoItem.urls.original)
-      return videoItem.urls.original
-    }
-
-    console.log('No URL found for video item')
+    // Try building a CDN URL first if available
+    if (PUBLIC_CDN && key) return `${PUBLIC_CDN.replace(/\/$/, '')}/${key}`
+    if (key) return `/api/videos/stream?key=${encodeURIComponent(key)}`
     return ''
-  }
+  }, [PREFER_CLOUDFRONT, PUBLIC_CDN])
+
+  useEffect(() => {
+    triedStreamFallbackRef.current = false
+    const initial = computeInitialUrl(video)
+    setSrcUrl(initial)
+  }, [video?.id, computeInitialUrl])
 
   // Video event handlers
   const handleTimeUpdate = () => {
@@ -213,23 +224,47 @@ export default function VideoViewer({
             <HiVideoCamera className="w-16 h-16 text-gray-600 mb-4" />
             <p className="text-lg">Failed to load video</p>
             <p className="text-sm text-gray-400">The video could not be played</p>
-            <button 
-              onClick={() => {
-                setHasError(false)
-                if (videoRef.current) {
-                  videoRef.current.load()
-                }
-              }}
-              className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
-            >
-              Retry
-            </button>
+            <div className="mt-4 flex gap-3">
+              <button 
+                onClick={() => {
+                  setHasError(false)
+                  if (videoRef.current) {
+                    videoRef.current.load()
+                  }
+                }}
+                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
+              >
+                Retry
+              </button>
+              {(() => {
+                const key = video?.keyOriginal || video?.key
+                const streamUrl = video?.urls?.stream || (key ? `/api/videos/stream?key=${encodeURIComponent(key)}` : '')
+                const showStreamButton = !!streamUrl && PREFER_CLOUDFRONT === '1'
+                return showStreamButton ? (
+                  <button
+                    onClick={() => {
+                      triedStreamFallbackRef.current = true
+                      setSrcUrl(streamUrl)
+                      setHasError(false)
+                    }}
+                    className="px-4 py-2 bg-gray-700 text-white rounded hover:bg-gray-600 transition-colors"
+                  >
+                    Play via server stream
+                  </button>
+                ) : null
+              })()}
+            </div>
           </div>
         ) : (
           <>
+            {!srcUrl ? (
+              <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
+                <AiOutlineLoading3Quarters className="text-white text-4xl animate-spin" />
+              </div>
+            ) : null}
             <video
               ref={videoRef}
-              src={getStreamingUrl(video)}
+              src={srcUrl}
               className="block max-w-full object-contain"
               style={{ objectFit: 'contain', maxHeight: 'calc(100vh - 220px)', width: 'auto', height: 'auto' }}
               preload="metadata"
@@ -259,7 +294,23 @@ export default function VideoViewer({
               }}
               onPause={() => setIsPlaying(false)}
               onError={(e) => {
-                console.error('Video error for src:', getStreamingUrl(video), e)
+                // Respect env toggle: no fallback when explicitly set
+                if (PREFER_CLOUDFRONT === '1' || PREFER_CLOUDFRONT === '0') {
+                  console.error('Video error (no-fallback mode) for src:', srcUrl, e)
+                  setHasError(true)
+                  return
+                }
+                // Default: try stream fallback once if original fails
+                const original = video?.urls?.original
+                const stream = video?.urls?.stream
+                const isCurrentlyOriginal = srcUrl === original && !!original
+                if (isCurrentlyOriginal && stream && !triedStreamFallbackRef.current) {
+                  triedStreamFallbackRef.current = true
+                  setSrcUrl(stream)
+                  setHasError(false)
+                  return
+                }
+                console.error('Video error for src:', srcUrl, e)
                 setHasError(true)
               }}
               poster={video.urls?.thumb}

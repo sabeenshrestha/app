@@ -3,6 +3,7 @@ import type { S3Client } from '@aws-sdk/client-s3'
 const S3_REGION = process.env.AWS_REGION || process.env.S3_REGION || 'ap-southeast-2'
 const S3_BUCKET = (process.env.S3_BUCKET_NAME || process.env.S3_BUCKET || '') as string
 const S3_ENDPOINT = process.env.S3_ENDPOINT
+const CLOUDFRONT_URL = process.env.CLOUDFRONT_URL
 const S3_PUBLIC = (process.env.S3_PUBLIC || '0') === '1'
 
 let s3ClientPromise: Promise<S3Client> | null = null
@@ -32,7 +33,11 @@ export async function getS3Client(): Promise<S3Client> {
 
 export function s3PublicUrl(key: string) {
   if (!S3_PUBLIC) return ''
-  if (S3_ENDPOINT) return `${S3_ENDPOINT.replace(/\/$/,'')}/${S3_BUCKET}/${key}`
+  // Prefer CloudFront for public delivery if configured
+  if (CLOUDFRONT_URL) return `${CLOUDFRONT_URL.replace(/\/$/, '')}/${key}`
+  // Fallback to custom S3-compatible endpoint (path-style)
+  if (S3_ENDPOINT) return `${S3_ENDPOINT.replace(/\/$/, '')}/${S3_BUCKET}/${key}`
+  // Default to AWS S3 virtual-hosted–style URL
   return `https://${S3_BUCKET}.s3.${S3_REGION}.amazonaws.com/${key}`
 }
 
@@ -81,4 +86,4 @@ export async function headObject(key: string): Promise<boolean> {
   }
 }
 
-export { S3_REGION, S3_BUCKET, S3_ENDPOINT, S3_PUBLIC }
+export { S3_REGION, S3_BUCKET, S3_ENDPOINT, S3_PUBLIC, CLOUDFRONT_URL }

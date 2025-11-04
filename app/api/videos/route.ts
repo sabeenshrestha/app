@@ -41,15 +41,21 @@ export async function GET(req: NextRequest) {
       } 
     })
     
-    const result = rows.map((v: any) => ({
+  const result = rows.map((v: any) => ({
       id: v.id,
       type: 'video',
       keyOriginal: v.keyOriginal,
       keyThumb: v.keyThumb,
       keyPreview: v.keyPreview,
       urls: {
-        // Only include streaming URL when explicitly requested (for video playback)
-        ...(includeStreamUrls && { original: `/api/videos/stream?key=${encodeURIComponent(v.keyOriginal)}` }),
+        // Provide both when requested
+        ...(includeStreamUrls && {
+          // Progressive MP4 via CloudFront (supports Range) when public URL is available
+          // Falls back to server streaming endpoint otherwise
+          stream: s3PublicUrl(v.keyOriginal) || `/api/videos/stream?key=${encodeURIComponent(v.keyOriginal)}`,
+          // Also expose the direct original URL (same as CloudFront when public)
+          original: s3PublicUrl(v.keyOriginal) || null,
+        }),
         thumb: v.keyThumb ? (s3PublicUrl(v.keyThumb) || `/api/videos/url?key=${encodeURIComponent(v.keyThumb)}`) : null,
         preview: v.keyPreview ? (s3PublicUrl(v.keyPreview) || `/api/videos/url?key=${encodeURIComponent(v.keyPreview)}`) : null,
       },
