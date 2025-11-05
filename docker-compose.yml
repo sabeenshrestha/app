@@ -1,0 +1,36 @@
+version: '3.3'
+
+services:
+  # Photo App
+  photo :
+    build:
+      context: .
+    container_name: photo-app-web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=mysql://root:Gr%21mac3isH%40ppy@sabeen-mysql:3306/photo_app
+      # Add your AWS S3 credentials here
+      - AWS_REGION=ap-southeast-2
+      - AWS_ACCESS_KEY_ID=REDACTED
+      - AWS_SECRET_ACCESS_KEY=REDACTED
+      - S3_BUCKET_NAME=home-videos-sabeenshrestha
+      - S3_ENDPOINT=https://s3.ap-southeast-2.amazonaws.com
+      - S3_PUBLIC=0
+      - NEXT_PUBLIC_MAX_COLUMNS=4
+      - ENABLE_THUMBNAIL_APIS=0
+    networks:
+      - traefik_proxy
+    labels:
+        - "traefik.frontend.rule=Host:photo.prod.sabeenshrestha.info"
+        - "traefik.port=3000"
+        - "traefik.enable=true"
+        - "traefik.protocol=http"
+        - "traefik.docker.network=traefik_proxy"
+networks:
+  traefik_proxy:
+    external:
+      name: traefik_proxy
+  default:
