@@ -26,7 +26,7 @@ sleep 30
 
 # Run database migrations
 echo "📊 Running Prisma migrations..."
-docker-compose exec photo-app npx prisma migrate deploy
+docker-compose exec photo npx prisma migrate deploy
 
 echo "✅ Deployment complete!"
 echo ""

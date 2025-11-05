@@ -17,10 +17,12 @@ services:
       - AWS_ACCESS_KEY_ID=REDACTED
       - AWS_SECRET_ACCESS_KEY=REDACTED
       - S3_BUCKET_NAME=home-videos-sabeenshrestha
-      - S3_ENDPOINT=https://s3.ap-southeast-2.amazonaws.com
-      - S3_PUBLIC=0
+      - S3_PUBLIC=1
       - NEXT_PUBLIC_MAX_COLUMNS=4
       - ENABLE_THUMBNAIL_APIS=0
+      - CLOUDFRONT_URL=https://d2w1x9h825cqqv.cloudfront.net
+      - NEXT_PUBLIC_CLOUDFRONT_URL=https://d2w1x9h825cqqv.cloudfront.net
+      - NEXT_PUBLIC_VIDEO_PLAYBACK_VIA_CLOUDFRONT=1
     networks:
       - traefik_proxy
     labels:
