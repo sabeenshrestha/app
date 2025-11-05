@@ -5,8 +5,8 @@ import { MdFilterList, MdLabel, MdLabelOff, MdSelectAll } from 'react-icons/md'
 import { BiTagAlt } from 'react-icons/bi'
 import { RiAddBoxLine } from 'react-icons/ri'
 
-export default function Toolbar({ tags, filterTag, onFilterTag, onDelete, onAddToAlbum, onSelectNone, onSelectAll, onApplyTag, onUntag, selectedCount, totalCount }:{
-  tags: any[]; filterTag: string; onFilterTag: (v:string)=>void; onDelete: ()=>void; onAddToAlbum:(id:number)=>void; onSelectNone: ()=>void; onSelectAll: ()=>void; onApplyTag?: ()=>void; onUntag?: ()=>void; selectedCount:number; totalCount:number;
+export default function Toolbar({ tags, filterTag, onFilterTag, onDelete, onAddToAlbum, onSelectNone, onSelectAll, onApplyTag, onUntag, selectedCount, totalCount, showVideoSizeSort = false, videoSizeSort = '', onVideoSizeSortChange }:{
+  tags: any[]; filterTag: string; onFilterTag: (v:string)=>void; onDelete: ()=>void; onAddToAlbum:(id:number)=>void; onSelectNone: ()=>void; onSelectAll: ()=>void; onApplyTag?: ()=>void; onUntag?: ()=>void; selectedCount:number; totalCount:number; showVideoSizeSort?: boolean; videoSizeSort?: '' | 'asc' | 'desc'; onVideoSizeSortChange?: (order: '' | 'asc' | 'desc') => void;
 }){
   const [albumId, setAlbumId] = useState('')
   const [showMoreActions, setShowMoreActions] = useState(false)
@@ -45,6 +45,20 @@ export default function Toolbar({ tags, filterTag, onFilterTag, onDelete, onAddT
             </button>
           )}
         </div>
+        {showVideoSizeSort && (
+          <div className="flex items-center gap-2">
+            <label className="text-sm text-gray-600">Sort by size</label>
+            <select
+              value={videoSizeSort}
+              onChange={(e) => onVideoSizeSortChange && onVideoSizeSortChange(e.target.value as '' | 'asc' | 'desc')}
+              className="border border-gray-300 rounded-lg px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            >
+              <option value="">Default</option>
+              <option value="asc">Small → Large</option>
+              <option value="desc">Large → Small</option>
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Center - Selection info */}

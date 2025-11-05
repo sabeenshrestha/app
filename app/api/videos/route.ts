@@ -8,9 +8,11 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url)
-    const albumId = searchParams.get('albumId')
-    const tag = searchParams.get('tag')
-    const includeStreamUrls = searchParams.get('includeStreamUrls') !== 'false'  // Default to true for backward compatibility
+  const albumId = searchParams.get('albumId')
+  const tag = searchParams.get('tag')
+  const includeStreamUrls = searchParams.get('includeStreamUrls') !== 'false'  // Default to true for backward compatibility
+  const sort = searchParams.get('sort') // 'size' | 'date'
+  const order = (searchParams.get('order') || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc'
     const limit = Number(searchParams.get('limit') || 0)
     const offset = Number(searchParams.get('offset') || 0)
     
@@ -30,9 +32,14 @@ export async function GET(req: NextRequest) {
       }
     }
     
+    // Determine ordering
+    const orderBy: any = sort === 'size'
+      ? { fileSize: order }
+      : { takenAt: order }
+
     const rows = await prisma.video.findMany({
       where,
-      orderBy: { takenAt: 'desc' },
+      orderBy,
       take: limit > 0 ? limit : undefined,
       skip: offset > 0 ? offset : undefined,
       include: { 

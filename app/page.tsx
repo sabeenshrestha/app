@@ -62,6 +62,7 @@ export default function Page() {
   const [isUntagModalOpen, setIsUntagModalOpen] = useState(false)
   const [showTagManagement, setShowTagManagement] = useState(false)
   const [activeSection, setActiveSection] = useState<'albums' | 'tags' | 'config'>('albums')
+  const [videoSizeSort, setVideoSizeSort] = useState<'' | 'asc' | 'desc'>('')
 
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const mediaRef = useRef<any[]>([])
@@ -227,6 +228,10 @@ export default function Page() {
           if (filterTag) videoParams.set('tag', filterTag)
           if (activeTag) videoParams.set('tag', activeTag)
           if (activeAlbum?.id) videoParams.set('albumId', String(activeAlbum.id))
+          if (videoSizeSort) {
+            videoParams.set('sort', 'size')
+            videoParams.set('order', videoSizeSort)
+          }
 
           const videoResponse = await fetch(`/api/videos?${videoParams.toString()}`)
           if (videoResponse.ok && videoResponse.headers.get('content-type')?.includes('application/json')) {
@@ -264,7 +269,7 @@ export default function Page() {
         loadingMoreRef.current = false
       }
     },
-    [activeAlbum, activeTag, filterTag, mediaType]
+  [activeAlbum, activeTag, filterTag, mediaType, videoSizeSort]
   )
 
   refreshRef.current = refresh
@@ -724,6 +729,9 @@ export default function Page() {
                 onUntag={handleUntagClick}
                 selectedCount={selectedCount}
                 totalCount={totalVisibleCount}
+                showVideoSizeSort={mediaType === 'videos'}
+                videoSizeSort={videoSizeSort}
+                onVideoSizeSortChange={(order) => setVideoSizeSort(order)}
               />
             </div>
           </header>
