@@ -316,6 +316,34 @@ export default function VideoViewer({
               poster={video.urls?.thumb}
             />
 
+            {/* Mobile: tap anywhere to toggle play/pause (no bottom play button) */}
+            <button
+              type="button"
+              onClick={togglePlay}
+              className="absolute inset-0 md:hidden bg-transparent z-0"
+              aria-label={isPlaying ? 'Pause video' : 'Play video'}
+            />
+
+            {/* Mobile: top-right controls for volume and fullscreen */}
+            <div className="absolute top-2 right-2 md:hidden z-10 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleMute}
+                className="p-2 rounded-full bg-black/50 text-white hover:bg-black/60 transition"
+                aria-label={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {isMuted ? <HiVolumeOff className="w-5 h-5" /> : <HiVolumeUp className="w-5 h-5" />}
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="p-2 rounded-full bg-black/50 text-white hover:bg-black/60 transition"
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              >
+                {isFullscreen ? <MdFullscreenExit className="w-5 h-5" /> : <MdFullscreen className="w-5 h-5" />}
+              </button>
+            </div>
+
             {/* Video loading overlay */}
             {isLoading && (
               <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
@@ -345,7 +373,7 @@ export default function VideoViewer({
             {/* Play/Pause */}
             <button
               onClick={togglePlay}
-              className="flex items-center justify-center w-14 h-14 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all"
+              className="hidden md:flex items-center justify-center w-14 h-14 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all"
             >
               {isPlaying ? <HiPause className="w-7 h-7" /> : <HiPlay className="w-7 h-7 ml-1" />}
             </button>
@@ -367,7 +395,7 @@ export default function VideoViewer({
             {/* Volume */}
             <button
               onClick={toggleMute}
-              className="text-white hover:text-blue-400 transition-colors"
+              className="hidden md:inline-flex text-white hover:text-blue-400 transition-colors"
             >
               {isMuted ? <HiVolumeOff className="w-5 h-5" /> : <HiVolumeUp className="w-5 h-5" />}
             </button>
@@ -375,7 +403,7 @@ export default function VideoViewer({
             {/* Fullscreen */}
             <button
               onClick={toggleFullscreen}
-              className="text-white hover:text-blue-400 transition-colors"
+              className="hidden md:inline-flex text-white hover:text-blue-400 transition-colors"
             >
               {isFullscreen ? <MdFullscreenExit className="w-6 h-6" /> : <MdFullscreen className="w-6 h-6" />}
             </button>
