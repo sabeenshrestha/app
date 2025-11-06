@@ -79,3 +79,16 @@
   border-radius: 4px;
   background: #6b7280;
 }
+
+/* Mobile-only: prevent horizontal scrolling on narrow devices (e.g., Galaxy S22 Ultra) */
+@media (max-width: 767px) {
+  html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  /* Ensure top-level app containers don't introduce overflow */
+  body > div, #__next {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+}

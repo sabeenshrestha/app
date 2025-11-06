@@ -23,7 +23,12 @@
     "create-sample-data": "tsx scripts/create-sample-data.ts",
     "generate-video-thumbnails": "node scripts/generate-video-thumbnails.js",
     "generate-photo-thumbnails": "node scripts/generate-photo-thumbnails.js",
-    "create-user": "tsx scripts/create-user.ts"
+    "create-user": "tsx scripts/create-user.ts",
+    "android:add": "cd app/android && npm run add:android",
+    "android:sync": "npm run build && cd app/android && npm run sync",
+    "android:open": "cd app/android && npm run open:android",
+    "android:build": "cd app/android && npm run build",
+    "android:dev": "cd app/android && npm run dev"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.666.0",

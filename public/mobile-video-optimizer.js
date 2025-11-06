@@ -1309,24 +1309,44 @@
     
     // Load Cast API
     function loadCastAPI() {
+        // Define callback FIRST to avoid race conditions and add guards
+        window.__onGCastApiAvailable = (isAvailable) => {
+            try {
+                if (!isAvailable) {
+                    console.log('❌ Google Cast API not available');
+                    return;
+                }
+                const ensureInit = (attempt = 0) => {
+                    const hasCast = typeof window !== 'undefined' && !!window.cast && !!(window.chrome && window.chrome.cast);
+                    if (!hasCast) {
+                        if (attempt < 20) {
+                            setTimeout(() => ensureInit(attempt + 1), 250);
+                        } else {
+                            console.log('⚠️ Cast globals still missing after retries');
+                        }
+                        return;
+                    }
+                    console.log('✅ Google Cast API available');
+                    try {
+                        window.cast.framework.CastContext.getInstance().setOptions({
+                            receiverApplicationId: window.chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+                            autoJoinPolicy: window.chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+                        });
+                    } catch (err) {
+                        console.log('⚠️ CastContext init failed:', err);
+                    }
+                };
+                ensureInit();
+            } catch (e) {
+                console.log('⚠️ __onGCastApiAvailable error:', e);
+            }
+        };
+
         // Load Google Cast API
         const script = document.createElement('script');
         script.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
         script.onload = () => {
             console.log('📺 Google Cast API loaded');
-            
-            window.__onGCastApiAvailable = (isAvailable) => {
-                if (isAvailable) {
-                    console.log('✅ Google Cast API available');
-                    // Initialize cast context
-                    cast.framework.CastContext.getInstance().setOptions({
-                        receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
-                        autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
-                    });
-                } else {
-                    console.log('❌ Google Cast API not available');
-                }
-            };
         };
         script.onerror = () => {
             console.log('⚠️ Failed to load Google Cast API');
@@ -1336,6 +1356,10 @@
 
     // Force add cast buttons to existing video containers
     function addCastButtonsToExistingVideos() {
+        const ENABLE_BACKUP_RED_CAST_BUTTON = false; // disable red backup cast button
+        if (!ENABLE_BACKUP_RED_CAST_BUTTON) {
+            return; // Do not inject any backup cast button in UI
+        }
         console.log('🔍 Looking for existing video containers to add cast buttons');
         
         // Look for video modals/containers

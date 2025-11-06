@@ -1,8 +1,9 @@
 'use client'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { HiPlay, HiPause, HiVolumeUp, HiVolumeOff, HiVideoCamera } from 'react-icons/hi'
-import { MdFullscreen, MdFullscreenExit } from 'react-icons/md'
+import { MdFullscreen, MdFullscreenExit, MdCast } from 'react-icons/md'
 import { AiOutlineLoading3Quarters } from 'react-icons/ai'
+import { FaFacebookF, FaInstagram } from 'react-icons/fa'
 
 interface VideoViewerProps {
   video: any
@@ -33,6 +34,7 @@ export default function VideoViewer({
   const [duration, setDuration] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [hasError, setHasError] = useState(false)
+  const [hasCastDevices, setHasCastDevices] = useState(false)
 
   useEffect(() => {
     const updateViewport = () => setIsMobileViewport(window.innerWidth < 768)
@@ -40,6 +42,28 @@ export default function VideoViewer({
     window.addEventListener('resize', updateViewport)
     return () => window.removeEventListener('resize', updateViewport)
   }, [])
+
+  // Mobile-only: detect cast devices subtly; show cast button only when available
+  useEffect(() => {
+    if (!isMobileViewport) return
+    let mounted = true
+    const check = async () => {
+      try {
+        const opt = (window as any)?.MobileVideoOptimizer
+        if (opt?.detectCastDevices) {
+          const has = await opt.detectCastDevices()
+          if (mounted) setHasCastDevices(!!has)
+        } else {
+          if (mounted) setHasCastDevices(false)
+        }
+      } catch {
+        if (mounted) setHasCastDevices(false)
+      }
+    }
+    check()
+    const id = window.setInterval(check, 10000)
+    return () => { mounted = false; window.clearInterval(id) }
+  }, [isMobileViewport])
 
   // Current video src with fallback logic (CDN -> stream)
   const [srcUrl, setSrcUrl] = useState<string>('')
@@ -117,17 +141,44 @@ export default function VideoViewer({
   const handleCast = async () => {
     if (typeof window === 'undefined' || !videoRef.current) return
 
+    const videoEl = videoRef.current
     const optimizer = (window as any).MobileVideoOptimizer
+
+    // 1. Try custom mobile optimizer integration
     if (optimizer?.handleCastRequest) {
       try {
-        await optimizer.handleCastRequest(videoRef.current)
+        await optimizer.handleCastRequest(videoEl)
         return
       } catch (error) {
-        console.error('Cast request failed:', error)
+        console.error('Cast request (MobileVideoOptimizer) failed:', error)
       }
     }
 
-    const fallbackSrc = videoRef.current.currentSrc || videoRef.current.src || videoRef.current.getAttribute('src')
+    // 2. Try Web Share API as a lightweight fallback (lets user choose target apps)
+    const shareUrlCandidate = videoEl.currentSrc || srcUrl
+    if (navigator.share && shareUrlCandidate && /^https?:\/\//i.test(shareUrlCandidate)) {
+      try {
+        await navigator.share({
+          title: 'Video',
+          text: 'Casting this video via system share',
+          url: shareUrlCandidate
+        })
+        return
+      } catch (e) {
+        // Ignore cancellation and continue to other fallbacks
+      }
+    }
+
+    // 3. Attempt Presentation API (very limited support; safe to wrap)
+    try {
+      const presentation = (videoEl as any).requestPresentation?.()
+      if (presentation) return
+    } catch (e) {
+      // Silently ignore
+    }
+
+    // 4. Final fallback: open the video URL in a new tab
+    const fallbackSrc = videoEl.currentSrc || videoEl.src || videoEl.getAttribute('src') || srcUrl
     if (fallbackSrc) {
       window.open(fallbackSrc, '_blank', 'noopener,noreferrer')
     }
@@ -148,6 +199,47 @@ export default function VideoViewer({
       }
     }
   }
+  
+  // Best-effort: produce a shareable public URL when available
+  const getPublicVideoUrl = useCallback(() => {
+    const original = video?.urls?.original
+    const key = video?.keyOriginal || video?.key
+    if (original && /^https?:\/\//i.test(original)) return original
+    if (PUBLIC_CDN && key) return `${PUBLIC_CDN.replace(/\/$/, '')}/${key}`
+    // Fall back to current src if it looks public
+    if (srcUrl && /^https?:\/\//i.test(srcUrl)) return srcUrl
+    return ''
+  }, [video?.urls?.original, video?.keyOriginal, video?.key, PUBLIC_CDN, srcUrl])
+
+  const handleShareFacebook = useCallback(() => {
+    const url = getPublicVideoUrl()
+    if (!url) {
+      // Basic fallback: open current location
+      const pageUrl = typeof window !== 'undefined' ? window.location.href : ''
+      if (!pageUrl) return
+      window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(pageUrl)}`, '_blank', 'noopener,noreferrer')
+      return
+    }
+    window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,'_blank','noopener,noreferrer')
+  }, [getPublicVideoUrl])
+
+  const handleShareInstagram = useCallback(async () => {
+    const url = getPublicVideoUrl() || (typeof window !== 'undefined' ? window.location.href : '')
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Check out this video',
+          text: 'Sharing from Photo App',
+          url
+        })
+        return
+      } catch (e) {
+        // User cancelled or not available; fall through
+      }
+    }
+    // Fallback: open Instagram website; user can proceed manually
+    window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer')
+  }, [getPublicVideoUrl])
 
   // Format time helper
   const formatTime = (seconds: number) => {
@@ -324,25 +416,7 @@ export default function VideoViewer({
               aria-label={isPlaying ? 'Pause video' : 'Play video'}
             />
 
-            {/* Mobile: top-right controls for volume and fullscreen */}
-            <div className="absolute top-2 right-2 md:hidden z-10 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={toggleMute}
-                className="p-2 rounded-full bg-black/50 text-white hover:bg-black/60 transition"
-                aria-label={isMuted ? 'Unmute' : 'Mute'}
-              >
-                {isMuted ? <HiVolumeOff className="w-5 h-5" /> : <HiVolumeUp className="w-5 h-5" />}
-              </button>
-              <button
-                type="button"
-                onClick={toggleFullscreen}
-                className="p-2 rounded-full bg-black/50 text-white hover:bg-black/60 transition"
-                aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-              >
-                {isFullscreen ? <MdFullscreenExit className="w-5 h-5" /> : <MdFullscreen className="w-5 h-5" />}
-              </button>
-            </div>
+            {/* (Toolbar moved below to appear above play overlay) */}
 
             {/* Video loading overlay */}
             {isLoading && (
@@ -362,6 +436,52 @@ export default function VideoViewer({
                 </div>
               </button>
             )}
+
+            {/* Mobile: vertical toolbar over the video (top-right) ABOVE play overlay */}
+            <div className="absolute top-2 right-2 md:hidden z-50 flex flex-col items-center gap-3 pointer-events-auto">
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                className="p-3 rounded-full bg-black/60 text-white hover:bg-black/70 shadow-md transition"
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              >
+                {isFullscreen ? <MdFullscreenExit className="w-5 h-5" /> : <MdFullscreen className="w-5 h-5" />}
+              </button>
+              {hasCastDevices && (
+                <button
+                  type="button"
+                  onClick={handleCast}
+                  className="p-3 rounded-full bg-black/60 text-white hover:bg-black/70 shadow-md transition"
+                  aria-label="Cast to device"
+                >
+                  <MdCast className="w-5 h-5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleMute}
+                className="p-3 rounded-full bg-black/60 text-white hover:bg-black/70 shadow-md transition"
+                aria-label={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {isMuted ? <HiVolumeOff className="w-5 h-5" /> : <HiVolumeUp className="w-5 h-5" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleShareFacebook}
+                className="p-3 rounded-full bg-black/60 text-white hover:bg-black/70 shadow-md transition"
+                aria-label="Share to Facebook"
+              >
+                <FaFacebookF className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleShareInstagram}
+                className="p-3 rounded-full bg-black/60 text-white hover:bg-black/70 shadow-md transition"
+                aria-label="Share to Instagram"
+              >
+                <FaInstagram className="w-5 h-5" />
+              </button>
+            </div>
           </>
         )}
       </div>
