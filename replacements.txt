@@ -1,0 +1,3 @@
+# Replace the exact leaked values with a placeholder
+literal:AKIAI2OBGHYCND5YSTRQ==>REDACTED
+literal:ttBpjE0N7Q7/VjDKN9q3Cp6kyjQMikCG5KiIyydM==>REDACTED

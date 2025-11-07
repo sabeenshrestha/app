@@ -1,0 +1,60 @@
+# Dependencies
+node_modules
+npm-debug.log*
+
+# Next.js build output (will be built inside container)
+.next
+out
+
+# Environment variables
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Vercel
+.vercel
+
+# TypeScript
+*.tsbuildinfo
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Git
+.git
+.gitignore
+
+# Docker
+Dockerfile*
+docker-compose*
+.dockerignore
+
+# Development files
+README.md
+*.md
+
+# Logs
+logs
+*.log
+
+# SQLite database files (since we're using MySQL in production)
+*.db
+*.sqlite
+
+# Android build files (not needed in web container)
+app/android/android/
+app/android/build/
+app/android/capacitor-cordova-android-plugins/build/
+
+# IDE files
+.vscode
+.idea
+*.swp
+*.swo

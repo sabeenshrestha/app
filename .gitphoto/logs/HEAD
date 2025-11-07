@@ -1,0 +1,4 @@
+0000000000000000000000000000000000000000 2350164598ff69eb875db36411bacb0c45485d84 Sabeen Shrestha <sabeen.shrestha@gmail.com> 1761620435 +1100	clone: from https://bitbucket.org/sabeenrajshrestha/photoapp.git
+2350164598ff69eb875db36411bacb0c45485d84 d93f1bc4b3c0b4bbf1142c79e95de23ea3a18a08 Sabeen Shrestha <sabeen.shrestha@gmail.com> 1761620944 +1100	commit: git ignore file added
+d93f1bc4b3c0b4bbf1142c79e95de23ea3a18a08 1c5a07de0549b91184a60a7a63b602239111d917 Sabeen Shrestha <sabeen.shrestha@gmail.com> 1761622925 +1100	commit: example env added
+1c5a07de0549b91184a60a7a63b602239111d917 e3f614f7185b057cc251abe357070d82100011b8 Sabeen Shrestha <sabeen.shrestha@gmail.com> 1761623813 +1100	commit: Dockerfile added
