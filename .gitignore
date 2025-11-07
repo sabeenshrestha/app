@@ -3,3 +3,7 @@
 .next/
 node_modules/
 *.md
+.env
+.env.docker
+docker-compose.yml
+
